@@ -32,12 +32,22 @@ jobs:
           ref: '33.0.3'
           path: obs-sdk-source
           persist-credentials: false
+      - name: Cache OBS SDK
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            obs-sdk
+            obs-sdk-source/.deps
+          key: obs-sdk-33.0.3-win-x64-v143-14.44-v1
       - name: Configure OBS SDK (no plugins or UI)
+        if: steps.sdk-cache.outputs.cache-hit != 'true' 
         shell: pwsh
         run: |
           cmake -S obs-sdk-source -B obs-sdk-build -G "Visual Studio 18 2026" -A "x64,version=10.0.26100.0" -T "v143,version=14.44" "-DENABLE_PLUGINS=OFF" "-DENABLE_FRONTEND=OFF" "-DENABLE_BROWSER=OFF" "-DENABLE_SCRIPTING=OFF" "-DOBS_VERSION_OVERRIDE=33.0.3"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build and install OBS SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           cmake --build obs-sdk-build --target obs-frontend-api --config Release --parallel 4
@@ -49,7 +59,9 @@ jobs:
         run: |
           $qt = Get-ChildItem obs-sdk-source/.deps -Filter Qt6Config.cmake -Recurse | Select-Object -First 1
           if (!$qt) { throw "OBS Qt SDK not found" }
-          cmake -S . -B build-plugin -G "Visual Studio 18 2026" -A "x64,version=10.0.26100.0" -T "v143,version=14.44" "-DCMAKE_PREFIX_PATH=$PWD/obs-sdk" "-DQt6_DIR=$($qt.Directory.FullName)"
+          $deps = Get-ChildItem obs-sdk-source/.deps -Directory -Filter "obs-deps-*" | Where-Object { $_.Name -notlike "*qt6*" } | Select-Object -First 1
+          if (!$deps) { throw "OBS dependencies not found" }
+          cmake -S . -B build-plugin -G "Visual Studio 18 2026" -A "x64,version=10.0.26100.0" -T "v143,version=14.44" "-DCMAKE_PREFIX_PATH=$PWD/obs-sdk;$($deps.FullName)" "-DQt6_DIR=$($qt.Directory.FullName)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build-plugin --config Release --parallel 4
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
