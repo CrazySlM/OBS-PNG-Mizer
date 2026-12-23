@@ -76,9 +76,9 @@ jobs:
           git archive --format=zip --output=package/source.zip HEAD
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item docs/INSTALL.md package/INSTALL.md
-          Compress-Archive -Path package/* -DestinationPath OBS-PNG-Mizer-v0.5.0-windows-x64.zip
+          Compress-Archive -Path package/* -DestinationPath OBS-PNG-Mizer-v0.6.0-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: OBS-PNG-Mizer-v0.5.0-windows-x64
-          path: OBS-PNG-Mizer-v0.5.0-windows-x64.zip
+          name: OBS-PNG-Mizer-v0.6.0-windows-x64
+          path: OBS-PNG-Mizer-v0.6.0-windows-x64.zip
           if-no-files-found: error

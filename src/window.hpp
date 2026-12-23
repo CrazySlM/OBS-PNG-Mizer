@@ -2,7 +2,11 @@
 #pragma once
 #include "engine.hpp"
 #include "store.hpp"
-#include <QDialog>
+#include "hotkeys.hpp"
+#include <QPushButton>
+#include <QTabWidget>
+#include <QCheckBox>
+#include <QWidget>
 #include <QComboBox>
 #include <QLabel>
 #include <QTimer>
@@ -37,7 +41,7 @@ public:
 protected:
     void paintEvent(QPaintEvent*)override;
 };
-class Window : public QDialog {
+class Window : public QWidget {
 public:
     Window(Engine &engine,Store store,QWidget *parent);
     ~Window()override;
@@ -47,12 +51,18 @@ protected:
 private:
     Engine &engine;
     Store store;
+    Hotkeys hotkeys;
     std::vector<Model> models;
     int index=0, mark=0;
     QComboBox *modelBox,*audioBox;
     MeterWidget *meter;
     PreviewWidget *preview;
     QLabel *status;
+    QCheckBox *previewToggle;
+    QTabWidget *pages;
+    QVBoxLayout *emotionLayout;
+    QWidget *emotionPanel=nullptr;
+    std::map<std::string,QPushButton*> emotionButtons;
     QWidget *editor=nullptr;
     QVBoxLayout *editorLayout;
     QTimer uiTimer,reconnectTimer;
@@ -61,6 +71,9 @@ private:
     void refreshModels();
     void refreshAudio();
     void refreshEditor();
+    void refreshEmotions();
+    void addEmotion();
+    void updateActivity();
     void refreshMarks();
     void save();
     void activate(int);

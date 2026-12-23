@@ -24,5 +24,13 @@ int main(){
     Model many; many.smooth=0; many.levels={{-60,"rest",{{"a",.1,.1,.1,true},{"b",.1,.1,.1,true}}}};
     s.reset(many); assert(s.step(many,-60,.1).image=="a");
     assert(s.step(many,-60,.1).image=="b"); // просроченный IDLE не теряется
+    m.emotions={{"angry","Злость","angry.png",0},{"wow","Удивление","wow.png",.1}};
+    s.reset(m);s.trigger(m,"angry");assert(s.step(m,-10,.033).image=="angry.png");
+    s.trigger(m,"angry");assert(s.step(m,-10,.033).image=="loud");
+    s.trigger(m,"wow");assert(s.step(m,-10,.033).image=="wow.png");
+    assert(s.step(m,-10,.1).image=="loud");
+    m.effects.breathMode=2;s.reset(m);
+    assert(s.step(m,-60,.1).scale==1);
+    assert(s.step(m,-10,.1).scale>1);
     std::cout<<"state tests passed\n";
 }

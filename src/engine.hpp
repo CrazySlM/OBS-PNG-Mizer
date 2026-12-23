@@ -17,6 +17,8 @@ public:
     Engine();
     ~Engine();
     void setModel(Model model, QString imagesDir);
+    void triggerEmotion(const std::string &modelId,const std::string &emotionId);
+    void clearEmotion();
     void reconnectAudio(); // GUI thread
     void tick(float seconds);
     void render(gs_effect_t *effect);

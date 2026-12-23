@@ -5,6 +5,7 @@
 #include <util/bmem.h>
 #include <QAction>
 #include <QMainWindow>
+#include <QDockWidget>
 #include <QPointer>
 #include <memory>
 
@@ -14,6 +15,9 @@ namespace {
 std::shared_ptr<mizer::Engine> engine;
 QPointer<mizer::Window> window;
 QPointer<QAction> action;
+QPointer<QDockWidget> dock;
+constexpr const char *dockId="obs-png-mizer-panel";
+bool dockRegistered=false;
 struct Instance {
     std::shared_ptr<mizer::Engine> engine;
     bool shown=false;
@@ -34,7 +38,7 @@ bool obs_module_load(){
     info.get_name=name;info.create=create;info.destroy=destroy;info.show=show;info.hide=hide;
     info.get_width=size;info.get_height=size;info.video_render=render;
     obs_register_source(&info);obs_add_tick_callback(tick,engine.get());
-    blog(LOG_INFO,"[OBS-PNG-Mizer] 0.5.0 loaded");
+    blog(LOG_INFO,"[OBS-PNG-Mizer] 0.6.0 loaded");
     return true;
 }
 void obs_module_post_load(){
@@ -42,12 +46,23 @@ void obs_module_post_load(){
     if(!path){blog(LOG_ERROR,"[OBS-PNG-Mizer] No configuration directory");return;}
     const QString root=QString::fromUtf8(path);bfree(path);
     auto *parent=static_cast<QMainWindow*>(obs_frontend_get_main_window());
-    window=new mizer::Window(*engine,mizer::Store(root),parent);
+    window=new mizer::Window(*engine,mizer::Store(root),nullptr);
+    // Штатная док-панель позволяет OBS сохранять расположение и видимость.
+    dockRegistered=obs_frontend_add_dock_by_id(dockId,"OBS-PNG-Mizer",window.data());
+    if(dockRegistered)dock=qobject_cast<QDockWidget*>(window->parentWidget());
+    else {
+        blog(LOG_WARNING,"[OBS-PNG-Mizer] Dock registration failed, using standalone window");
+        window->setParent(parent,Qt::Window);
+    }
     action=static_cast<QAction*>(obs_frontend_add_tools_menu_qaction("OBS-PNG-Mizer"));
-    if(action)QObject::connect(action,&QAction::triggered,window.data(),[]{if(window){window->show();window->raise();window->activateWindow();}});
+    if(action)QObject::connect(action,&QAction::triggered,window.data(),[]{
+        if(dock){dock->show();dock->raise();dock->activateWindow();}
+        else if(window){window->show();window->raise();window->activateWindow();}
+    });
 }
 void obs_module_unload(){
     if(action)delete action.data();
+    if(dockRegistered)obs_frontend_remove_dock(dockId);
     if(window)delete window.data();
     if(engine){obs_remove_tick_callback(tick,engine.get());engine.reset();}
 }

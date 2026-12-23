@@ -43,10 +43,12 @@ QJsonObject encode(const Model &m){
         for(const auto &i:l.idle) idle.append(QJsonObject{{"image",qs(i.image)},{"min",i.minSeconds},{"max",i.maxSeconds},{"duration",i.duration},{"enabled",i.enabled}});
         levels.append(QJsonObject{{"db",l.db},{"image",qs(l.image)},{"idle",idle}});
     }
+    QJsonArray emotions;
+    for(const auto &em:m.emotions) emotions.append(QJsonObject{{"id",qs(em.id)},{"name",qs(em.name)},{"image",qs(em.image)},{"duration",em.duration}});
     const auto &e=m.effects;
-    return {{"schema",1},{"name",qs(m.name)},{"audioUuid",qs(m.audioUuid)},{"smooth",m.smooth},{"release",m.release},
+    return {{"schema",2},{"emotions",emotions},{"name",qs(m.name)},{"audioUuid",qs(m.audioUuid)},{"smooth",m.smooth},{"release",m.release},
         {"hysteresis",m.hysteresis},{"levels",levels},{"effects",QJsonObject{{"breath",e.breath},{"shake",e.shake},
-          {"breathPercent",e.breathPercent},{"breathPeriod",e.breathPeriod},{"shakePixels",e.shakePixels},{"shakeHz",e.shakeHz},{"shakeMode",e.shakeMode}}}};
+          {"breathPercent",e.breathPercent},{"breathPeriod",e.breathPeriod},{"shakePixels",e.shakePixels},{"shakeHz",e.shakeHz},{"shakeMode",e.shakeMode},{"breathMode",e.breathMode}}}};
 }
 Model decode(const QString &key,const QJsonObject &o){
     Model m; m.id=key.toStdString(); m.name=o.value("name").toString(key).toStdString(); m.audioUuid=str(o.value("audioUuid"));
@@ -70,7 +72,15 @@ Model decode(const QString &key,const QJsonObject &o){
     std::sort(m.levels.begin(),m.levels.end(),[](auto&a,auto&b){return a.db<b.db;});
     auto e=o.value("effects").toObject();
     m.effects={e.value("breath").toBool(),e.value("shake").toBool(),bounded(e,"breathPercent",1.5,0,5),bounded(e,"breathPeriod",4,1,10),
-        bounded(e,"shakePixels",2,0,15),bounded(e,"shakeHz",8,1,30),int(bounded(e,"shakeMode",2,0,2))};
+        bounded(e,"shakePixels",2,0,15),bounded(e,"shakeHz",8,1,30),int(bounded(e,"shakeMode",2,0,2)),int(bounded(e,"breathMode",0,0,2))};
+    QSet<QString> emotionIds;
+    for(auto v:o.value("emotions").toArray()){
+        const auto x=v.toObject();auto key=x.value("id").toString();
+        if(key.isEmpty() || emotionIds.contains(key))continue;
+        emotionIds.insert(key);
+        Emotion em{key.toStdString(),str(x.value("name")),safeImage(x.value("image")),bounded(x,"duration",0,0,3600)};
+        if(!em.image.empty())m.emotions.push_back(em);
+    }
     return m;
 }
 }

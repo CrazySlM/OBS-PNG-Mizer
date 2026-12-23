@@ -12,6 +12,7 @@ std::set<std::string> files(const Model &m){
         if(!l.image.empty())out.insert(l.image);
         for(const auto &i:l.idle)if(!i.image.empty())out.insert(i.image);
     }
+    for(const auto &em:m.emotions)if(!em.image.empty())out.insert(em.image);
     return out;
 }
 }
@@ -57,6 +58,11 @@ void Engine::reconnectAudio(){
     if(visible.load()<=0&&!previewOpen.load())uuid.clear();
     attach(uuid);
 }
+void Engine::triggerEmotion(const std::string &modelId,const std::string &emotionId){
+    std::lock_guard guard(mutex);
+    if(current.model.id==modelId && requested.model.id==modelId)state.trigger(current.model,emotionId);
+}
+void Engine::clearEmotion(){std::lock_guard guard(mutex);state.clearEmotion();}
 void Engine::setModel(Model model, QString dir){
     {
         std::lock_guard guard(mutex);
