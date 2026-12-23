@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include "state.hpp"
+#include <obs-module.h>
+#include <QImage>
+#include <QString>
+#include <atomic>
+#include <future>
+#include <mutex>
+#include <map>
+#include <set>
+
+namespace mizer {
+class Engine {
+public:
+    struct Preview { QImage image; Frame frame; size_t textures=0; bool loading=false; };
+    Engine();
+    ~Engine();
+    void setModel(Model model, QString imagesDir);
+    void reconnectAudio(); // GUI thread
+    void tick(float seconds);
+    void render(gs_effect_t *effect);
+    Preview preview();
+    std::atomic<int> visible{0};
+    std::atomic<bool> previewOpen{false};
+private:
+    struct Request { Model model; QString dir; unsigned revision=0; };
+    struct Decoded { Request request; std::map<std::string,QImage> images; };
+    struct Texture { gs_texture_t *gpu=nullptr; QImage preview; };
+    static Decoded decode(Request request);
+    static void volume(void*,const float*,const float*,const float*);
+    void clearTextures(std::map<std::string,Texture>&);
+    void startDecode();
+    void processLoad();
+    void attach(const std::string &uuid);
+    std::mutex mutex;
+    Request requested, current;
+    unsigned revision=0, started=0;
+    std::future<Decoded> worker;
+    std::unique_ptr<Decoded> uploading;
+    std::map<std::string,Texture> textures, staging;
+    State state;
+    Frame frame;
+    double elapsed=0;
+    obs_volmeter_t *meter=nullptr;
+    obs_weak_source_t *audio=nullptr;
+    std::string audioId;
+    std::atomic<float> peak{-60};
+    std::atomic<uint64_t> lastAudio{0};
+};
+}

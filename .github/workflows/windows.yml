@@ -1,0 +1,72 @@
+name: Windows x64
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test state machine
+        run: |
+          cmake -S . -B build-core -DMIZER_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-core --parallel
+          ctest --test-dir build-core --output-on-failure
+  windows:
+    needs: core-tests
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout target OBS SDK source
+        uses: actions/checkout@v4
+        with:
+          repository: obsproject/obs-studio
+          ref: '33.0.3'
+          path: obs-sdk-source
+          persist-credentials: false
+      - name: Configure OBS SDK (no plugins or UI)
+        shell: pwsh
+        run: |
+          cmake -S obs-sdk-source -B obs-sdk-build -G "Visual Studio 17 2022" -A x64 -DENABLE_PLUGINS=OFF -DENABLE_FRONTEND=OFF -DENABLE_BROWSER=OFF -DENABLE_SCRIPTING=OFF -DOBS_VERSION_OVERRIDE=33.0.3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build and install OBS SDK
+        shell: pwsh
+        run: |
+          cmake --build obs-sdk-build --target obs-frontend-api --config Release --parallel 4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --install obs-sdk-build --component Development --config Release --prefix "$PWD/obs-sdk"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build plugin
+        shell: pwsh
+        run: |
+          $qt = Get-ChildItem obs-sdk-source/.deps -Filter Qt6Config.cmake -Recurse | Select-Object -First 1
+          if (!$qt) { throw "OBS Qt SDK not found" }
+          cmake -S . -B build-plugin -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$PWD/obs-sdk" "-DQt6_DIR=$($qt.Directory.FullName)"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build-plugin --config Release --parallel 4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir build-plugin -C Release --output-on-failure
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Package plugin and corresponding source
+        shell: pwsh
+        run: |
+          cmake --install build-plugin --config Release --prefix "$PWD/package"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!(Test-Path package/obs-plugins/64bit/obs-png-mizer.dll)) { throw "DLL missing" }
+          git archive --format=zip --output=package/source.zip HEAD
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item docs/INSTALL.md package/INSTALL.md
+          Compress-Archive -Path package/* -DestinationPath OBS-PNG-Mizer-v0.5.0-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OBS-PNG-Mizer-v0.5.0-windows-x64
+          path: OBS-PNG-Mizer-v0.5.0-windows-x64.zip
+          if-no-files-found: error

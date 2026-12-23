@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include "engine.hpp"
+#include "store.hpp"
+#include <QDialog>
+#include <QComboBox>
+#include <QLabel>
+#include <QTimer>
+#include <QVBoxLayout>
+#include <QWidget>
+#include <functional>
+namespace mizer {
+class MeterWidget : public QWidget {
+public:
+    explicit MeterWidget(QWidget *parent=nullptr);
+    std::vector<int> marks;
+    int selected=0, level=0;
+    double db=-60;
+    std::function<void(int)> selectMark;
+    std::function<void(int)> addMark;
+    std::function<void(int,int)> moveMark;
+protected:
+    void paintEvent(QPaintEvent*)override;
+    void mousePressEvent(QMouseEvent*)override;
+    void mouseMoveEvent(QMouseEvent*)override;
+    void mouseReleaseEvent(QMouseEvent*)override;
+    void mouseDoubleClickEvent(QMouseEvent*)override;
+private:
+    int pixel(int value)const;
+    int value(double x)const;
+    int dragging=-1, proposed=-60;
+};
+class PreviewWidget : public QWidget {
+public:
+    using QWidget::QWidget;
+    Engine::Preview data;
+protected:
+    void paintEvent(QPaintEvent*)override;
+};
+class Window : public QDialog {
+public:
+    Window(Engine &engine,Store store,QWidget *parent);
+    ~Window()override;
+protected:
+    void showEvent(QShowEvent*)override;
+    void hideEvent(QHideEvent*)override;
+private:
+    Engine &engine;
+    Store store;
+    std::vector<Model> models;
+    int index=0, mark=0;
+    QComboBox *modelBox,*audioBox;
+    MeterWidget *meter;
+    PreviewWidget *preview;
+    QLabel *status;
+    QWidget *editor=nullptr;
+    QVBoxLayout *editorLayout;
+    QTimer uiTimer,reconnectTimer;
+    Model &model(){return models[size_t(index)];}
+    Level &level(){return model().levels[size_t(mark)];}
+    void refreshModels();
+    void refreshAudio();
+    void refreshEditor();
+    void refreshMarks();
+    void save();
+    void activate(int);
+    void addModel();
+    void renameModel();
+    void duplicateModel();
+    void deleteModel();
+    void addLevel(int);
+    void removeLevel();
+    void moveLevel(int,int);
+    void importBase();
+    void addIdle();
+    void updatePreview();
+};
+}

@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include "state.hpp"
+#include <QString>
+#include <vector>
+namespace mizer {
+class Store {
+public:
+    explicit Store(QString root);
+    QString root() const { return root_; }
+    QString directory(const Model &m) const;
+    QString imagePath(const Model &m, const std::string &image) const;
+    std::vector<Model> loadAll() const;
+    bool save(const Model &m) const;
+    bool saveActive(const std::string &id) const;
+    std::string active() const;
+    Model create(const QString &name) const;
+    bool duplicate(const Model &from, Model &to, const QString &name) const;
+    bool remove(const Model &m) const;
+    std::string importPng(const Model &m, const QString &path) const;
+private:
+    QString root_;
+};
+}
