@@ -24,7 +24,7 @@ Frame State::step(const Model &m, double db, double dt) {
         if (filtered >= m.levels[j].db) target = j;
     const size_t previous = active;
     if (target > active) enter(m, target);
-    else if (target < active && filtered < m.levels[active].db - m.hysteresis) {
+    else if (target < active && (filtered <= m.levels[active].db - m.hysteresis || db <= -60.)) {
         lowerFor += dt;
         if (lowerFor >= m.release) enter(m, target);
     } else lowerFor = 0;

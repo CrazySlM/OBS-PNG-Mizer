@@ -18,5 +18,11 @@ int main(){
     m.effects.breath=true; m.effects.shake=true; m.effects.shakeMode=2;
     s.reset(m); auto f=s.step(m,-10,.1);
     assert(f.scale>=1 && f.scale<=1.015 && std::abs(f.dx)<=2);
+    Model edge; edge.levels={{-60,"base",{}},{-59,"voice",{}}}; edge.smooth=0;
+    s.reset(edge); assert(s.step(edge,-55,.03).image=="voice");
+    assert(s.step(edge,-60,.16).image=="base");
+    Model many; many.smooth=0; many.levels={{-60,"rest",{{"a",.1,.1,.1,true},{"b",.1,.1,.1,true}}}};
+    s.reset(many); assert(s.step(many,-60,.1).image=="a");
+    assert(s.step(many,-60,.1).image=="b"); // просроченный IDLE не теряется
     std::cout<<"state tests passed\n";
 }

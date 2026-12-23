@@ -35,7 +35,7 @@ jobs:
       - name: Configure OBS SDK (no plugins or UI)
         shell: pwsh
         run: |
-          cmake -S obs-sdk-source -B obs-sdk-build -G "Visual Studio 17 2022" -A x64 -DENABLE_PLUGINS=OFF -DENABLE_FRONTEND=OFF -DENABLE_BROWSER=OFF -DENABLE_SCRIPTING=OFF -DOBS_VERSION_OVERRIDE=33.0.3
+          cmake -S obs-sdk-source -B obs-sdk-build -G "Visual Studio 17 2022" -A x64 "-DENABLE_PLUGINS=OFF" "-DENABLE_FRONTEND=OFF" "-DENABLE_BROWSER=OFF" "-DENABLE_SCRIPTING=OFF" "-DOBS_VERSION_OVERRIDE=33.0.3"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build and install OBS SDK
         shell: pwsh

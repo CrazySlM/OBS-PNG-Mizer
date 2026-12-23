@@ -118,23 +118,29 @@ void Engine::processLoad(){
     startDecode();
 }
 void Engine::tick(float seconds){
-    // Графический контекст захватывается до mutex, как и при render.
-    // В обычном режиме нет создания текстур и нет чтения диска.
-    obs_enter_graphics();
+    bool gpuWork=false;
     {
         std::lock_guard guard(mutex);
-        processLoad();
-        if(visible.load()>0||previewOpen.load()){
-            elapsed+=seconds;
-            if(elapsed>=1./30.){
-                const uint64_t stamp=lastAudio.load(std::memory_order_acquire);
-                const uint64_t now=os_gettime_ns();
-                const float db=stamp&&now>=stamp&&now-stamp<250000000ULL?peak.load():-60;
-                frame=state.step(current.model,db,elapsed);elapsed=0;
-            }
-        }else elapsed=0;
+        startDecode();
+        gpuWork=uploading || (worker.valid() && worker.wait_for(std::chrono::seconds(0))==std::future_status::ready);
     }
-    obs_leave_graphics();
+    // Графический контекст нужен только при загрузке, а не при каждом тике.
+    // При загрузке сохраняем порядок захвата graphics -> mutex, как в render.
+    if(gpuWork){
+        obs_enter_graphics();
+        {std::lock_guard guard(mutex);processLoad();}
+        obs_leave_graphics();
+    }
+    std::lock_guard guard(mutex);
+    if(visible.load()>0||previewOpen.load()){
+        elapsed+=seconds;
+        if(elapsed>=1./30.){
+            const uint64_t stamp=lastAudio.load(std::memory_order_acquire);
+            const uint64_t now=os_gettime_ns();
+            const float db=stamp&&now>=stamp&&now-stamp<250000000ULL?peak.load():-60;
+            frame=state.step(current.model,db,elapsed);elapsed=0;
+        }
+    }else elapsed=0;
 }
 void Engine::render(gs_effect_t *effect){
     std::lock_guard guard(mutex);
