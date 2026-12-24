@@ -18,8 +18,10 @@ inline const char *faqHtml=R"FAQ(
 <p>В настройках выберите Auto (OBS), Русский или English. Перезапустите OBS, чтобы применить язык.</p>
 <h2>Дыхание и дрожание</h2>
 <p>В настройках откройте «Громкость и движение». Включите нужный эффект. Режим «По громкости» усиливает движение при речи. Оба эффекта по умолчанию выключены. Режим «Постоянное» работает даже в тишине.</p>
-<h2>Эмоции</h2>
-<p>На вкладке «Эмоции» добавьте PNG и название. Кнопка эмоции переключает изображение. Длительность 0 означает, что оно остаётся до повторного нажатия или сброса. Положительная длительность — автоматический возврат к текущей громкости. Горячие клавиши назначаются в OBS: Настройки → Горячие клавиши, поиск «PNG-Mizer».</p>
+<h2>Субмодели</h2>
+<p>На вкладке «Субмодели» нажмите «+ Субмодель», затем настройте её PNG и IDLE в редакторе. По умолчанию субмодель наследует метки, громкость, дыхание, дрожание и отсутствующие PNG родителя. Снимите соответствующие галочки для индивидуальных параметров. Для отдельного IDLE снимите наследование IDLE. Кнопка названия переключает состояние, «Удерживать» действует до отпускания. Переключение и удержание доступны как две отдельные горячие клавиши OBS (поиск PNG-Mizer). Перед началом дождитесь загрузки модели.</p>
+<h2>Перенос моделей</h2>
+<p>В настройках нажмите «Экспорт модели» для сохранения файла .pngmizer со всеми PNG, субмоделями и их настройками. «Импорт модели» добавляет новую модель. На новом ПК выберите микрофон и назначьте горячие клавиши OBS заново.</p>
 <h2>Частые вопросы</h2>
 <ul>
 <li><b>Не реагирует на голос?</b> Проверьте микрофон в микшере OBS, выберите его в плагине и нажмите «Обновить аудиоисточники». Порог речи должен быть ниже обычного пика речи и выше фонового шума.</li>
@@ -28,6 +30,7 @@ inline const char *faqHtml=R"FAQ(
 <li><b>Где модели?</b> Кнопка «Открыть папку модели» в настройках. Загруженные файлы копируются туда автоматически. При обновлении DLL модели сохраняются.</li>
 <li><b>Как снизить нагрузку?</b> Закройте док-панель, когда не нужен предпросмотр. Источник продолжит работать в сцене; текстуры остаются в видеопамяти. Размеры холста задаются в настройках модели. Большой холст увеличивает использование VRAM.</li>
 </ul>
+<h2>Поддержка разработки</h2><p><a href="https://boosty.to/crazyb0t">Boosty</a> · <a href="https://new.donatepay.ru/@CrazySim">DonatePay</a> · <a href="https://www.donationalerts.com/r/crazysim">DonationAlerts</a></p>
 <hr><p><b>OBS-PNG-Mizer</b> · Идея и проект: CrazySlM. Реализация и документация совместно с ChatGPT (OpenAI). GPL-2.0-or-later.</p>
 )FAQ";
 inline const char *faqHtmlEn=R"FAQ(
@@ -47,8 +50,10 @@ inline const char *faqHtmlEn=R"FAQ(
 <p>Choose Auto (OBS), Russian or English in Settings. Restart OBS to apply the language.</p>
 <h2>Breathing and shake</h2>
 <p>In Settings, open Voice and motion. Enable the desired effect. By volume increases motion during louder speech. Both effects default to off. Always also works in silence.</p>
-<h2>Emotions</h2>
-<p>In Emotions, add a PNG and name. Click its button to override the voice image. A duration of 0 keeps it active until toggled off or reset. A positive duration returns automatically to the current voice state. Set hotkeys in OBS Settings → Hotkeys by searching for PNG-Mizer.</p>
+<h2>Submodels</h2>
+<p>In Submodels click + Submodel, then edit its PNGs and idle states. Inheritance is enabled by default for markers, voice, breathing, shake and missing PNGs. Uncheck the corresponding option to customize it. Uncheck Inherit idle for independent idle settings. Click a named button to toggle a submodel; Hold activates it until released. Toggle and hold have separate OBS hotkeys (search PNG-Mizer). Wait until textures finish loading.</p>
+<h2>Transfer models</h2>
+<p>Use Export model in Settings to save a .pngmizer package with all PNGs, submodels and settings. Import model creates a new model. Re-select the microphone and assign OBS hotkeys on the destination PC.</p>
 <h2>Troubleshooting</h2>
 <ul>
 <li><b>No response to voice?</b> Check the microphone in the OBS mixer and select the correct source. Click Refresh audio sources. Set the speech threshold below normal speech peaks but above the noise floor.</li>
@@ -57,6 +62,7 @@ inline const char *faqHtmlEn=R"FAQ(
 <li><b>Where are my models?</b> Open the model folder in Settings. Imported files are copied automatically. Updating the DLL preserves your models.</li>
 <li><b>Reduce CPU usage?</b> Disable Preview or close the dock when it is not needed. The source continues to work in OBS. Textures remain in VRAM; larger canvases consume more VRAM.</li>
 </ul>
+<h2>Support development</h2><p><a href="https://boosty.to/crazyb0t">Boosty</a> · <a href="https://new.donatepay.ru/@CrazySim">DonatePay</a> · <a href="https://www.donationalerts.com/r/crazysim">DonationAlerts</a></p>
 <hr><p><b>OBS-PNG-Mizer</b> · Idea and project: CrazySlM. Implementation and documentation in collaboration with ChatGPT (OpenAI). GPL-2.0-or-later.</p>
 )FAQ";
 }

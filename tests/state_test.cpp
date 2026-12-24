@@ -24,11 +24,17 @@ int main(){
     Model many; many.smooth=0; many.levels={{-60,"rest",{{"a",.1,.1,.1,true},{"b",.1,.1,.1,true}}}};
     s.reset(many); assert(s.step(many,-60,.1).image=="a");
     assert(s.step(many,-60,.1).image=="b"); // просроченный IDLE не теряется
-    m.emotions={{"angry","Злость","angry.png",0},{"wow","Удивление","wow.png",.1}};
-    s.reset(m);s.trigger(m,"angry");assert(s.step(m,-10,.033).image=="angry.png");
-    s.trigger(m,"angry");assert(s.step(m,-10,.033).image=="loud");
-    s.trigger(m,"wow");assert(s.step(m,-10,.033).image=="wow.png");
-    assert(s.step(m,-10,.1).image=="loud");
+    Submodel angry;angry.id="rage";angry.levels={{-60,"rage_idle",{}},{-40,"rage_talk",{}}};
+    angry.inheritShake=false;angry.effects.shake=false;m.submodels.push_back(angry);
+    auto effective=resolveProfile(m,"rage");
+    assert(effective.levels.size()==3&&effective.levels[2].image=="loud");
+    assert(effective.effects.breath&&!effective.effects.shake);
+    s.reset(effective);assert(s.step(effective,-35,.03).image=="rage_talk");
+    Selection selection;selection.toggle("rage");selection.hold("other",true);
+    assert(selection.active()=="other");selection.hold("other",false);assert(selection.active()=="rage");
+    selection.toggle("rage");assert(selection.active().empty());
+    selection.hold("rage",true);selection.hold("other",true);selection.hold("rage",false);
+    assert(selection.active()=="other");selection.validate(m);assert(selection.active().empty());
     m.effects.breathMode=2;s.reset(m);
     assert(s.step(m,-60,.1).scale==1);
     assert(s.step(m,-10,.1).scale>1);

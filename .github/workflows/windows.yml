@@ -78,9 +78,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item docs/INSTALL.md package/INSTALL.md
           Copy-Item docs/INSTALL.en.md package/INSTALL.en.md
-          Compress-Archive -Path package/* -DestinationPath OBS-PNG-Mizer-v0.7.0-windows-x64.zip
+          Compress-Archive -Path package/* -DestinationPath OBS-PNG-Mizer-v0.8.0-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: OBS-PNG-Mizer-v0.7.0-windows-x64
-          path: OBS-PNG-Mizer-v0.7.0-windows-x64.zip
+          name: OBS-PNG-Mizer-v0.8.0-windows-x64
+          path: OBS-PNG-Mizer-v0.8.0-windows-x64.zip
           if-no-files-found: error

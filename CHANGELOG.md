@@ -1,5 +1,10 @@
 # Changelog / История изменений
 
+## 0.8.0
+- Voice-reactive submodels with inherited/independent settings, toggle/hold. / Голосовые субмодели с наследованием, переключением и удержанием.
+- Single-file model transfer, migration from 0.7. / Перенос модели одним файлом, миграция 0.7.
+- Instant hover help and optional donation links. / Мгновенные подсказки и добровольная поддержка.
+
 ## 0.7.0
 - Per-model rectangular canvas, independent width/height, source size from PNG and GPU memory estimate. / Прямоугольный холст каждой модели, ширина/высота, размер из PNG, оценка VRAM.
 - Russian and English UI, hover help, FAQ, hotkey labels and documentation. / Русский и английский интерфейс, подсказки, FAQ, подписи клавиш и документация.

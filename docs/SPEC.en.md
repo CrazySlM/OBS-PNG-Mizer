@@ -16,3 +16,9 @@ Target: native C++17/Qt plugin for OBS Studio 33.0.3 on Windows x64. Minimize CP
 ## Acceptance criteria
 
 CI state-machine tests and canvas/storage tests, Windows x64 compilation and archive integrity are necessary but not sufficient. Manual OBS 33.0.3 validation must cover transparency, voice and idle transitions, missing microphone/PNG, persistence and legacy migration, switching size/model, motions, emotions and hotkeys, language restart, 500 PNGs, 12-hour stability, and performance with the dock closed. A CPU overhead goal of 0.5% on an i7-7700 is a target, not a measured result.
+
+## v0.8
+
+Submodels replace static emotions. They have independent voice PNGs and idle events with default inheritance of markers, voice parameters, breathing and shake. Audio source and canvas are shared. Missing PNGs fall back to the parent state at the nearest lower threshold; an explicit empty independent idle list disables idle. Edit a submodel without switching the live character. Toggle and hold use separate OBS hotkeys; releasing a hold restores the preceding selection. A new parent resets the selection. Preload all referenced textures of the active model and its submodels.
+
+A portable .pngmizer package contains JSON plus original PNGs. Import creates a new model ID, validates format, sizes and filenames, and cleans up incomplete imports. Limits: 4 GiB total, 128 MiB per PNG, 16 MiB JSON. Microphone and OBS hotkeys are reassigned locally. Hover help appears and disappears immediately. GPL license unchanged; optional donation links only. GIF is outside v0.8.

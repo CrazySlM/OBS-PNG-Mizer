@@ -4,7 +4,7 @@
 
 A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. No browser source, separate application or network service is required.
 
-**Target:** OBS Studio 33.0.3, Windows 10/11 x64. Version 0.7.0 is a test release; a successful build is not a guarantee of runtime compatibility. Version 0.5.0 was confirmed to launch by the project owner.
+**Target:** OBS Studio 33.0.3, Windows 10/11 x64. Version 0.8.0 is a test release; a successful build is not a guarantee of runtime compatibility. Version 0.5.0 was confirmed to launch by the project owner.
 
 ## Features
 
@@ -13,7 +13,9 @@ A lightweight native PNGTuber plugin for OBS Studio, designed for streaming game
 - Multiple models, model-specific thresholds, audio source, effects and canvas dimensions. Automatic saving, duplication and local PNG copies.
 - Independent source width and height (16–4096 pixels each). Fit wide or tall avatars without stretching; bottom-center alignment keeps the character grounded.
 - Optional breathing and shaking: always, while speaking, or scaled by voice volume.
-- Separate PNG emotions with optional duration, dock buttons and native OBS hotkeys.
+- Full voice-reactive submodels with optional independent thresholds, voice and motion settings, PNG/idle overrides; toggle and hold via dock or OBS hotkeys.
+- Export/import a self-contained .pngmizer model package, including all submodels and PNGs.
+- Instant hover help: question marks show a popup immediately and hide it on mouse leave.
 - Dark dock with live preview, hover help (?) and built-in FAQ. Russian and English interface; automatic language selection follows OBS.
 - Asynchronous PNG decoding and GPU texture preloading; normal rendering uses cached textures, without decoding PNGs each frame.
 
@@ -40,3 +42,7 @@ The plugin is native C++17 using libobs, Qt 6 and OBS frontend APIs. See [archit
 GPL-2.0-or-later. See [LICENSE](LICENSE). The project may be used, modified and redistributed under the license terms, with applicable license and attribution notices preserved. Your PNG artwork remains separate from the plugin's license.
 
 **Credits:** CrazySlM, project direction and testing. Built with ChatGPT (OpenAI), implementation and documentation.
+
+## Support development
+
+[Boosty](https://boosty.to/crazyb0t) · [DonatePay](https://new.donatepay.ru/@CrazySim) · [DonationAlerts](https://www.donationalerts.com/r/crazysim). Entire plugin remains free under GPL. See [AUTHORS.md](AUTHORS.md).

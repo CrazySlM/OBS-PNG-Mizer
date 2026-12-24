@@ -18,6 +18,7 @@ public:
     ~Engine();
     void setModel(Model model, QString imagesDir);
     void triggerEmotion(const std::string &modelId,const std::string &emotionId);
+    void holdSubmodel(const std::string &modelId,const std::string &id,bool pressed);
     void clearEmotion();
     void reconnectAudio(); // GUI thread
     void tick(float seconds);
@@ -43,6 +44,10 @@ private:
     std::future<Decoded> worker;
     std::unique_ptr<Decoded> uploading;
     std::map<std::string,Texture> textures, staging;
+    void refreshProfile();
+    void applyRequest(Request request);
+    Selection selection;
+    VoiceProfile profile;
     State state;
     Frame frame;
     double elapsed=0;

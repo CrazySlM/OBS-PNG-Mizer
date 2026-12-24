@@ -19,6 +19,8 @@ public:
     Model create(const QString &name) const;
     bool duplicate(const Model &from, Model &to, const QString &name) const;
     bool remove(const Model &m) const;
+    bool exportModel(const Model &m,const QString &path)const;
+    bool importModel(const QString &path,Model &out)const;
     std::string importPng(const Model &m, const QString &path) const;
 private:
     QString root_;

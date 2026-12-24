@@ -3,6 +3,8 @@
 #include "../src/store.hpp"
 #include <QTemporaryDir>
 #include <QCoreApplication>
+#include <QFile>
+#include <QDir>
 #include <cassert>
 #include <iostream>
 int main(int argc,char **argv){
@@ -25,5 +27,27 @@ int main(int argc,char **argv){
     assert(store.save(model));assert(store.saveLanguage("en"));assert(store.saveActive(model.id));
     const auto loaded=store.loadAll();assert(loaded.size()==1&&loaded[0].width==1024&&loaded[0].height==512);
     assert(store.language()=="en"&&store.active()==model.id);
+    const auto png=tmp.path()+"/test.png";assert(wide.save(png));
+    model.levels.front().image=store.importPng(model,png);assert(!model.levels.front().image.empty());
+    model.levels.push_back({-30,model.levels.front().image,{}});
+    mizer::Submodel rage;rage.id="rage";rage.name="Rage";rage.inheritShake=false;rage.effects.shake=true;
+    rage.levels={{-60,model.levels.front().image,{}}};mizer::syncMarkers(model,rage);model.submodels.push_back(rage);
+    assert(store.save(model));
+    const auto package=tmp.path()+"/test.pngmizer";assert(store.exportModel(model,package));
+    mizer::Model imported;assert(store.importModel(package,imported));
+    assert(imported.id!=model.id&&imported.width==1024&&imported.submodels.size()==1);
+    assert(imported.submodels.front().effects.shake&&!imported.submodels.front().inheritShake);
+    assert(QFile::exists(store.imagePath(imported,model.levels.front().image)));
+    QFile bad(tmp.path()+"/bad.pngmizer");assert(bad.open(QIODevice::WriteOnly));bad.write("MIZERPK1");bad.close();
+    assert(!store.importModel(bad.fileName(),imported));
+    // Миграция schema 3: сохранённый ID позволяет оставить старую клавишу toggle.
+    auto legacy=store.create("Legacy");assert(store.save(legacy));
+    QFile old(store.directory(legacy)+"/model.json");assert(old.open(QIODevice::WriteOnly|QIODevice::Truncate));
+    old.write(R"({"schema":3,"name":"Legacy","emotions":[{"id":"old","name":"Old","image":"old.png","duration":2}]})");old.close();
+    bool found=false;for(const auto &m:store.loadAll())if(m.id==legacy.id){
+        found=true;assert(m.submodels.size()==1&&m.submodels[0].id=="old");
+        assert(mizer::resolveProfile(m,"old").levels[0].image=="old.png");
+    }
+    assert(found);
     std::cout<<"canvas and store tests passed\n";
 }

@@ -5,21 +5,10 @@
 #include <util/platform.h>
 #include <chrono>
 namespace mizer {
-namespace {
-std::set<std::string> files(const Model &m){
-    std::set<std::string> out;
-    for(const auto &l:m.levels){
-        if(!l.image.empty())out.insert(l.image);
-        for(const auto &i:l.idle)if(!i.image.empty())out.insert(i.image);
-    }
-    for(const auto &em:m.emotions)if(!em.image.empty())out.insert(em.image);
-    return out;
-}
-}
 Engine::Engine(){
     meter=obs_volmeter_create(OBS_FADER_LOG);
     if(meter) obs_volmeter_add_callback(meter,volume,this);
-    state.reset(current.model);
+    state.reset(profile);
 }
 Engine::~Engine(){
     // Сначала останавливаем аудио и декодирование, затем освобождаем GPU.
@@ -58,18 +47,37 @@ void Engine::reconnectAudio(){
     if(visible.load()<=0&&!previewOpen.load())uuid.clear();
     attach(uuid);
 }
-void Engine::triggerEmotion(const std::string &modelId,const std::string &emotionId){
-    std::lock_guard guard(mutex);
-    if(current.model.id==modelId && requested.model.id==modelId)state.trigger(current.model,emotionId);
+void Engine::refreshProfile(){
+    profile=resolveProfile(current.model,selection.active());
+    state.reset(profile);
+    const auto stamp=lastAudio.load(std::memory_order_acquire),now=os_gettime_ns();
+    const float db=stamp&&now>=stamp&&now-stamp<250000000ULL?peak.load():-60;
+    frame=state.step(profile,db,0);frame.emotionId=selection.active();
 }
-void Engine::clearEmotion(){std::lock_guard guard(mutex);state.clearEmotion();}
+void Engine::applyRequest(Request request){
+    if(current.model.id!=request.model.id)selection.clear();
+    current=std::move(request);selection.validate(current.model);refreshProfile();
+}
+void Engine::triggerEmotion(const std::string &modelId,const std::string &id){
+    std::lock_guard guard(mutex);
+    if(current.model.id!=modelId||requested.model.id!=modelId)return;
+    if(std::none_of(current.model.submodels.begin(),current.model.submodels.end(),[&](const auto &s){return s.id==id;}))return;
+    selection.toggle(id);refreshProfile();
+}
+void Engine::holdSubmodel(const std::string &modelId,const std::string &id,bool pressed){
+    std::lock_guard guard(mutex);
+    if(current.model.id!=modelId||requested.model.id!=modelId)return;
+    if(std::none_of(current.model.submodels.begin(),current.model.submodels.end(),[&](const auto &s){return s.id==id;}))return;
+    auto previous=selection.active();selection.hold(id,pressed);if(previous!=selection.active())refreshProfile();
+}
+void Engine::clearEmotion(){std::lock_guard guard(mutex);selection.clear();refreshProfile();}
 void Engine::setModel(Model model, QString dir){
     {
         std::lock_guard guard(mutex);
         requested={std::move(model),std::move(dir),++revision};
         // Изменение порогов и эффектов не требует повторной загрузки PNG.
-        if(!worker.valid()&&!uploading&&requested.dir==current.dir&&requested.model.width==current.model.width&&requested.model.height==current.model.height&&files(requested.model)==files(current.model)){
-            current=requested;started=revision;state.reset(current.model);frame=state.step(current.model,-60,0);
+        if(!worker.valid()&&!uploading&&requested.dir==current.dir&&requested.model.width==current.model.width&&requested.model.height==current.model.height&&imageFiles(requested.model)==imageFiles(current.model)){
+            applyRequest(requested);started=revision;
         }
     }
     reconnectAudio();
@@ -77,7 +85,7 @@ void Engine::setModel(Model model, QString dir){
 Engine::Decoded Engine::decode(Request request){
     Decoded out;out.request=std::move(request);
     const int width=out.request.model.width,height=out.request.model.height;
-    for(const auto &name:files(out.request.model)){
+    for(const auto &name:imageFiles(out.request.model)){
         QImageReader reader(out.request.dir+"/"+QString::fromStdString(name),"png");
         QImage img=reader.read();
         if(img.isNull()){blog(LOG_WARNING,"[OBS-PNG-Mizer] Invalid PNG: %s",name.c_str());continue;}
@@ -116,10 +124,10 @@ void Engine::processLoad(){
             uploading->images.erase(it);
         }
         if(uploading->images.empty()){
-            clearTextures(textures);textures.swap(staging);current=std::move(uploading->request);uploading.reset();
+            clearTextures(textures);textures.swap(staging);applyRequest(std::move(uploading->request));uploading.reset();
             // Размер OBS публикуем только после полной загрузки, вместе с новым набором текстур.
             dimensions.store((uint64_t(current.model.width)<<32)|uint64_t(current.model.height),std::memory_order_release);
-            state.reset(current.model);frame=state.step(current.model,-60,0);
+
         }
     }
     startDecode();
@@ -145,14 +153,14 @@ void Engine::tick(float seconds){
             const uint64_t stamp=lastAudio.load(std::memory_order_acquire);
             const uint64_t now=os_gettime_ns();
             const float db=stamp&&now>=stamp&&now-stamp<250000000ULL?peak.load():-60;
-            frame=state.step(current.model,db,elapsed);elapsed=0;
+            frame=state.step(profile,db,elapsed);frame.emotionId=selection.active();elapsed=0;
         }
     }else elapsed=0;
 }
 void Engine::render(gs_effect_t *effect){
     std::lock_guard guard(mutex);
     auto it=textures.find(frame.image);
-    if(it==textures.end())it=textures.find(current.model.levels.front().image);
+    if(it==textures.end())it=textures.find(profile.levels.front().image);
     if(it==textures.end()||!it->second.gpu||!effect)return;
     // PNG с premultiplied alpha: та же схема смешивания, что у штатного источника изображений OBS.
     const bool srgb=gs_framebuffer_srgb_enabled();
@@ -169,7 +177,7 @@ void Engine::render(gs_effect_t *effect){
 Engine::Preview Engine::preview(){
     std::lock_guard guard(mutex);
     auto it=textures.find(frame.image);
-    if(it==textures.end())it=textures.find(current.model.levels.front().image);
+    if(it==textures.end())it=textures.find(profile.levels.front().image);
     return {it==textures.end()?QImage{}:it->second.preview,frame,textures.size(),worker.valid()||uploading||started!=revision,current.model.width,current.model.height};
 }
 }

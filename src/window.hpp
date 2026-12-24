@@ -54,8 +54,8 @@ private:
     Store store;
     Hotkeys hotkeys;
     std::vector<Model> models;
-    int index=0, mark=0;
-    QComboBox *modelBox,*audioBox;
+    int index=0, mark=0, editSub=-1;
+    QComboBox *modelBox,*audioBox,*editBox;
     QSpinBox *canvasWidth,*canvasHeight;
     MeterWidget *meter;
     PreviewWidget *preview;
@@ -69,7 +69,13 @@ private:
     QVBoxLayout *editorLayout;
     QTimer uiTimer,reconnectTimer;
     Model &model(){return models[size_t(index)];}
-    Level &level(){return model().levels[size_t(mark)];}
+    Submodel *sub(){return editSub<0?nullptr:&model().submodels[size_t(editSub)];}
+    VoiceProfile &profile(){return sub()?static_cast<VoiceProfile&>(*sub()):static_cast<VoiceProfile&>(model());}
+    Level &level(){return profile().levels[size_t(mark)];}
+    void refreshEditBox();
+    void selectEditor(int i);
+    void exportModel();
+    void importModel();
     void refreshModels();
     void refreshAudio();
     void refreshEditor();

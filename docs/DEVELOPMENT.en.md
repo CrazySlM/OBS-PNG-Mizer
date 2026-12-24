@@ -27,3 +27,6 @@ ctest --test-dir build-core --output-on-failure
 With matching OBS/Qt SDKs, configure CMake with CMAKE_PREFIX_PATH pointing to SDK directories, build Release, set Qt bin on PATH and run ctest. The canvas test exercises rectangular fitting, transparent padding, saved dimensions and language persistence. See the Windows workflow for exact SDK and toolchain settings.
 
 Actual runtime behavior, ABI compatibility, scene transforms and CPU overhead must be checked in installed OBS.
+
+## v0.8
+VoiceProfile and Submodel separate voice/motion overrides from the shared model. resolveProfile resolves inheritance only on switching or editing. Selection stores a persistent choice and a stack of held submodels. Engine preloads all referenced textures. Schema 4 migrates legacy emotions to fallback PNG submodels and preserves toggle hotkey IDs; .hold is appended for hold bindings. The portable package MIZERPK1 is not ZIP: 8-byte magic, big-endian uint64 JSON length, UTF-8 JSON, then each unique referenced PNG in lexicographically sorted filename order encoded as big-endian uint64 size followed by original bytes. Only safe filenames from validated model JSON are used. Tests cover package round trips and migration. Instant help uses a Qt tooltip widget shown/hidden directly on enter/leave/hide.
