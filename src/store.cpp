@@ -59,7 +59,8 @@ QJsonObject encodeProfile(const VoiceProfile &m){
     for(const auto &l:m.levels){
         QJsonArray idle;
         for(const auto &i:l.idle) idle.append(QJsonObject{{"image",qs(i.image)},{"min",i.minSeconds},{"max",i.maxSeconds},{"duration",i.duration},{"enabled",i.enabled},{"chance",i.chance},{"name",qs(i.name)},{"independent",i.independent},{"animation",encodeAnimation(i.animation)}});
-        levels.append(QJsonObject{{"db",l.db},{"image",qs(l.image)},{"idle",idle},{"ownIdle",l.ownIdle},{"groupMin",l.groupMin},{"groupMax",l.groupMax},{"animation",encodeAnimation(l.animation)}});
+        QJsonArray variations;for(const auto &v:l.variations)variations.append(qs(v));
+        levels.append(QJsonObject{{"variations",variations},{"db",l.db},{"image",qs(l.image)},{"idle",idle},{"ownIdle",l.ownIdle},{"groupMin",l.groupMin},{"groupMax",l.groupMax},{"animation",encodeAnimation(l.animation)}});
     }
     const auto &e=m.effects;
     return {{"smooth",m.smooth},{"release",m.release},{"hysteresis",m.hysteresis},{"levels",levels},{"effects",QJsonObject{{"breath",e.breath},{"shake",e.shake},
@@ -67,7 +68,7 @@ QJsonObject encodeProfile(const VoiceProfile &m){
 }
 QJsonObject encode(const Model &m){
     auto result=encodeProfile(m);
-    result["schema"]=7;result["width"]=m.width;result["height"]=m.height;result["name"]=qs(m.name);result["audioUuid"]=qs(m.audioUuid);
+    result["schema"]=8;result["width"]=m.width;result["height"]=m.height;result["name"]=qs(m.name);result["audioUuid"]=qs(m.audioUuid);
     QJsonArray subs;
     for(const auto &sub:m.submodels){
         auto o=encodeProfile(sub);o["id"]=qs(sub.id);o["name"]=qs(sub.name);o["defaultImage"]=qs(sub.defaultImage);
@@ -76,7 +77,7 @@ QJsonObject encode(const Model &m){
     }
     result["submodels"]=subs;
     QJsonArray layers;
-    for(const auto &l:m.layers)layers.append(QJsonObject{{"id",qs(l.id)},{"name",qs(l.name)},{"image",qs(l.image)},{"animation",encodeAnimation(l.animation)},{"x",l.x},{"y",l.y},{"scale",l.scale},{"angle",l.angle},{"behind",l.behind},{"enabled",l.enabled}});
+    for(const auto &l:m.layers)layers.append(QJsonObject{{"id",qs(l.id)},{"name",qs(l.name)},{"image",qs(l.image)},{"animation",encodeAnimation(l.animation)},{"x",l.x},{"y",l.y},{"scale",l.scale},{"angle",l.angle},{"behind",l.behind},{"enabled",l.enabled},{"trigger",int(l.trigger)},{"emotionId",qs(l.emotionId)},{"minDb",l.minDb},{"maxDb",l.maxDb}});
     result["layers"]=layers;return result;
 }
 void decodeProfile(VoiceProfile &m,const QJsonObject &o,int schema){
@@ -90,6 +91,11 @@ void decodeProfile(VoiceProfile &m,const QJsonObject &o,int schema){
         used.insert(level.db); level.image=safeImage(l.value("image"));level.ownIdle=l.value("ownIdle").toBool(false);
         level.animation=decodeAnimation(l.value("animation"));
         if(!level.animation.empty())level.image=level.animation.front().image;
+        if(schema>=8&&!level.image.empty())for(const auto &v:l.value("variations").toArray()){
+            if(level.variations.size()>=maxVoiceVariations-1)break;
+            const auto file=safeImage(v);
+            if(!file.empty()&&file!=level.image&&std::find(level.variations.begin(),level.variations.end(),file)==level.variations.end())level.variations.push_back(file);
+        }
         level.groupMin=bounded(l,"groupMin",3,.01,86400);
         level.groupMax=bounded(l,"groupMax",7,level.groupMin,86400);
         for(auto a:l.value("idle").toArray()){
@@ -145,6 +151,12 @@ Model decode(const QString &key,const QJsonObject &o){
         l.image=safeImage(x.value("image"));l.animation=decodeAnimation(x.value("animation"));if(!l.animation.empty())l.image=l.animation.front().image;
         l.x=bounded(x,"x",0,-8192,8192);l.y=bounded(x,"y",0,-8192,8192);l.scale=bounded(x,"scale",1,.01,4);l.angle=bounded(x,"angle",0,-180,180);
         l.behind=x.value("behind").toBool();l.enabled=x.value("enabled").toBool();
+        if(schema>=8){
+            l.trigger=LayerTrigger(int(bounded(x,"trigger",0,0,3)));
+            l.emotionId=str(x.value("emotionId"));
+            l.minDb=int(bounded(x,"minDb",-60,-60,0));l.maxDb=int(bounded(x,"maxDb",0,l.minDb,0));
+            l.maxDb=std::max(l.minDb,l.maxDb);
+        }
         m.layers.push_back(std::move(l));
     }
     return m;
@@ -166,6 +178,10 @@ bool Store::equivalent(const Model &a,const Model &b)const{return a.id==b.id&&en
 std::string Store::defaultAudio()const{return str(read(root_+"/settings.json").value("defaultAudio"));}
 bool Store::saveDefaultAudio(const std::string &uuid)const{
     auto settings=read(root_+"/settings.json");settings["defaultAudio"]=qs(uuid);return write(root_+"/settings.json",settings);
+}
+int Store::variationMs()const{return int(bounded(read(root_+"/settings.json"),"variationMs",defaultVariationMs,minVariationMs,maxVariationMs));}
+bool Store::saveVariationMs(int ms)const{
+    auto settings=read(root_+"/settings.json");settings["variationMs"]=std::clamp(ms,minVariationMs,maxVariationMs);return write(root_+"/settings.json",settings);
 }
 bool Store::saveActive(const std::string &id)const{
     auto settings=read(root_+"/settings.json");settings["active"]=qs(id);return write(root_+"/settings.json",settings);
@@ -255,7 +271,7 @@ bool Store::importModel(const QString &path,Model &out)const{
     const auto json=QJsonDocument::fromJson(file.read(qint64(length)));
     if(!json.isObject())return false;
     const int schema=json.object().value("schema").toInt();
-    if(schema!=4&&schema!=5&&schema!=6&&schema!=7)return false;
+    if(schema<4||schema>8)return false;
     auto m=decode(id(),json.object());m.audioUuid=defaultAudio(); // UUID микрофона локален машине; используем локальное значение по умолчанию.
     const auto directoryPath=directory(m);
     if(!QDir().mkpath(directoryPath+"/Images"))return false;

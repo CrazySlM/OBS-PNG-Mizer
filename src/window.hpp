@@ -122,6 +122,8 @@ private:
     void removeLevel();
     bool moveLevel(int,int);
     void importBase();
+    void ensureOwnBase();
+    void addVariations();
     void addIdle(bool sequence=false);
     void editBaseAnimation();
     void editIdleAnimation(size_t index,const Idle &shown);

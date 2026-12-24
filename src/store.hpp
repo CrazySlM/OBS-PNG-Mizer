@@ -15,6 +15,8 @@ public:
     bool equivalent(const Model &a,const Model &b) const;
     std::string defaultAudio() const;
     bool saveDefaultAudio(const std::string &uuid) const;
+    int variationMs() const;
+    bool saveVariationMs(int ms) const;
     bool saveActive(const std::string &id) const;
     std::string active() const;
     QString language() const;

@@ -37,7 +37,7 @@ void Engine::attach(const std::string &uuid){
     if(uuid.empty())return;
     auto *source=obs_get_source_by_uuid(uuid.c_str());
     if(source){
-        if(obs_volmeter_attach_source(meter,source))audio=obs_source_get_weak_source(source);
+        if((obs_source_get_output_flags(source)&OBS_SOURCE_AUDIO)&&obs_volmeter_attach_source(meter,source))audio=obs_source_get_weak_source(source);
         obs_source_release(source);
     }
 }
@@ -52,9 +52,36 @@ void Engine::refreshProfile(){
     state.reset(profile);
     const auto stamp=lastAudio.load(std::memory_order_acquire),now=os_gettime_ns();
     const float db=stamp&&now>=stamp&&now-stamp<250000000ULL?peak.load():-60;
-    frame=state.step(profile,db,0);frame.emotionId=selection.active();
+    frame=state.step(profile,db,0);frame.emotionId=selection.active();updateLayerContext();
+}
+void Engine::updateLayerContext(){
+    layerPlayer.updateContext(current.model,frame.emotionId,profile.levels[frame.level].db);
+}
+void Engine::setVariationMs(int ms){
+    std::lock_guard guard(mutex);state.setVariationMs(ms);
+}
+void Engine::applyAudioSettings(const Model &draft){
+    bool reconnect=false;
+    {
+        std::lock_guard guard(mutex);
+        if(requested.model.id!=draft.id)return;
+        reconnect=requested.model.audioUuid!=draft.audioUuid;
+        copyAudioSettings(requested.model,draft);
+        if(copyAudioSettings(current.model,draft)){
+            // Change the filter coefficients without resetting animation, emotion or idle.
+            const auto id=selection.active();
+            const auto &model=current.model;
+            const auto it=std::find_if(model.submodels.begin(),model.submodels.end(),[&](const auto &s){return s.id==id;});
+            profile.smooth=it!=model.submodels.end()&&(it->overrides&Smooth)?it->smooth:model.smooth;
+            profile.release=it!=model.submodels.end()&&(it->overrides&Release)?it->release:model.release;
+            profile.hysteresis=it!=model.submodels.end()&&(it->overrides&Hysteresis)?it->hysteresis:model.hysteresis;
+        }
+    }
+    if(reconnect)reconnectAudio();
 }
 void Engine::applyRequest(Request request){
+    // A decode may have started before a live audio edit. Keep the newest controls.
+    copyAudioSettings(request.model,requested.model);
     if(current.model.id!=request.model.id)selection.clear();
     layerPlayer.bind(current.model,request.model);
     current=std::move(request);selection.validate(current.model);refreshProfile();
@@ -177,7 +204,7 @@ void Engine::tick(float seconds){
             const uint64_t stamp=lastAudio.load(std::memory_order_acquire);
             const uint64_t now=os_gettime_ns();
             const float db=stamp&&now>=stamp&&now-stamp<250000000ULL?peak.load():-60;
-            frame=state.step(profile,db,elapsed);frame.emotionId=selection.active();layerPlayer.step(current.model,elapsed);elapsed=0;
+            frame=state.step(profile,db,elapsed);frame.emotionId=selection.active();updateLayerContext();layerPlayer.step(current.model,elapsed);elapsed=0;
         }
     }else elapsed=0;
 }
