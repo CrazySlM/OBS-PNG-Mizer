@@ -1,0 +1,40 @@
+name: Promote v0.10.0 to stable
+on:
+  push:
+    branches: [release/v0.10.0-stable]
+    paths:
+      - '.github/workflows/promote-v0100.yml'
+permissions:
+  contents: write
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify existing archive, update release metadata only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view v0.10.0 --repo "$GITHUB_REPOSITORY" --json tagName,isPrerelease,assets,body > release.json
+          python - <<'PY'
+          import json
+          r=json.load(open("release.json"))
+          assert r["tagName"]=="v0.10.0"
+          a=next(x for x in r["assets"] if x["name"]=="OBS-PNG-Mizer-v0.10.0-windows-x64.zip")
+          assert a["digest"]=="sha256:a7233c59e1a16ac8461048c7d5c4f66afb289454c984e156e6356c81a052006f"
+          body=r["body"].replace(" (тестовый / test pre-release)", " (стабильный / stable release)")
+          body=body.replace("This release is built and automatically tested by GitHub Actions; actual OBS rendering and UI require manual verification. / Требуется ручная проверка работы в OBS.", "This release passed automated tests and was manually tested in OBS by the project owner. / Автоматические тесты пройдены, работа в OBS подтверждена владельцем проекта.")
+          open("notes.md","w").write(body)
+          PY
+          gh release edit v0.10.0 --repo "$GITHUB_REPOSITORY" --prerelease=false --latest --notes-file notes.md
+          gh release view v0.10.0 --repo "$GITHUB_REPOSITORY" --json url,tagName,isPrerelease,assets > verified.json
+          cat verified.json
+          python - <<'PY'
+          import json
+          r=json.load(open("verified.json"))
+          assert r["tagName"]=="v0.10.0" and not r["isPrerelease"]
+          a=next(x for x in r["assets"] if x["name"]=="OBS-PNG-Mizer-v0.10.0-windows-x64.zip")
+          assert a["digest"]=="sha256:a7233c59e1a16ac8461048c7d5c4f66afb289454c984e156e6356c81a052006f"
+          PY
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v0.10.0
+          echo 'Verified stable latest release; binary unchanged.'
