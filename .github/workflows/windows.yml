@@ -65,6 +65,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build-plugin --config Release --parallel 4
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PATH = "$($qt.Directory.Parent.Parent.Parent.FullName)/bin;$env:PATH"
           ctest --test-dir build-plugin -C Release --output-on-failure
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Package plugin and corresponding source
@@ -76,9 +77,10 @@ jobs:
           git archive --format=zip --output=package/source.zip HEAD
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item docs/INSTALL.md package/INSTALL.md
-          Compress-Archive -Path package/* -DestinationPath OBS-PNG-Mizer-v0.6.0-windows-x64.zip
+          Copy-Item docs/INSTALL.en.md package/INSTALL.en.md
+          Compress-Archive -Path package/* -DestinationPath OBS-PNG-Mizer-v0.7.0-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: OBS-PNG-Mizer-v0.6.0-windows-x64
-          path: OBS-PNG-Mizer-v0.6.0-windows-x64.zip
+          name: OBS-PNG-Mizer-v0.7.0-windows-x64
+          path: OBS-PNG-Mizer-v0.7.0-windows-x64.zip
           if-no-files-found: error

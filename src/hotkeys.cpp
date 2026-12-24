@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "hotkeys.hpp"
+#include "i18n.hpp"
 #include <util/config-file.h>
 #include <set>
 namespace mizer {
 Hotkeys::Hotkeys(Engine &e):engine(e){
     obs_frontend_add_event_callback(frontendEvent,this);
-    add("obs_png_mizer.emotion.clear","PNG-Mizer: сброс эмоции","","");
+    add("obs_png_mizer.emotion.clear",T("PNG-Mizer: сброс эмоции","PNG-Mizer: reset emotion").toStdString(),"","");
 }
 Hotkeys::~Hotkeys(){
     obs_frontend_remove_event_callback(frontendEvent,this);

@@ -13,7 +13,7 @@
 namespace mizer {
 class Engine {
 public:
-    struct Preview { QImage image; Frame frame; size_t textures=0; bool loading=false; };
+    struct Preview { QImage image; Frame frame; size_t textures=0; bool loading=false; int width=512,height=512; };
     Engine();
     ~Engine();
     void setModel(Model model, QString imagesDir);
@@ -23,6 +23,8 @@ public:
     void tick(float seconds);
     void render(gs_effect_t *effect);
     Preview preview();
+    uint32_t width() const { return uint32_t(dimensions.load(std::memory_order_relaxed)>>32); }
+    uint32_t height() const { return uint32_t(dimensions.load(std::memory_order_relaxed)); }
     std::atomic<int> visible{0};
     std::atomic<bool> previewOpen{false};
 private:
@@ -47,6 +49,7 @@ private:
     obs_volmeter_t *meter=nullptr;
     obs_weak_source_t *audio=nullptr;
     std::string audioId;
+    std::atomic<uint64_t> dimensions{(uint64_t(512)<<32)|512};
     std::atomic<float> peak{-60};
     std::atomic<uint64_t> lastAudio{0};
 };

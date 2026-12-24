@@ -46,12 +46,13 @@ QJsonObject encode(const Model &m){
     QJsonArray emotions;
     for(const auto &em:m.emotions) emotions.append(QJsonObject{{"id",qs(em.id)},{"name",qs(em.name)},{"image",qs(em.image)},{"duration",em.duration}});
     const auto &e=m.effects;
-    return {{"schema",2},{"emotions",emotions},{"name",qs(m.name)},{"audioUuid",qs(m.audioUuid)},{"smooth",m.smooth},{"release",m.release},
+    return {{"schema",3},{"width",m.width},{"height",m.height},{"emotions",emotions},{"name",qs(m.name)},{"audioUuid",qs(m.audioUuid)},{"smooth",m.smooth},{"release",m.release},
         {"hysteresis",m.hysteresis},{"levels",levels},{"effects",QJsonObject{{"breath",e.breath},{"shake",e.shake},
           {"breathPercent",e.breathPercent},{"breathPeriod",e.breathPeriod},{"shakePixels",e.shakePixels},{"shakeHz",e.shakeHz},{"shakeMode",e.shakeMode},{"breathMode",e.breathMode}}}};
 }
 Model decode(const QString &key,const QJsonObject &o){
     Model m; m.id=key.toStdString(); m.name=o.value("name").toString(key).toStdString(); m.audioUuid=str(o.value("audioUuid"));
+    m.width=int(bounded(o,"width",512,minCanvasSize,maxCanvasSize));m.height=int(bounded(o,"height",512,minCanvasSize,maxCanvasSize));
     m.smooth=bounded(o,"smooth",.05,0,2); m.release=bounded(o,"release",.15,0,3); m.hysteresis=bounded(o,"hysteresis",2,0,10);
     m.levels.clear();
     QSet<int> used;
@@ -75,10 +76,10 @@ Model decode(const QString &key,const QJsonObject &o){
         bounded(e,"shakePixels",2,0,15),bounded(e,"shakeHz",8,1,30),int(bounded(e,"shakeMode",2,0,2)),int(bounded(e,"breathMode",0,0,2))};
     QSet<QString> emotionIds;
     for(auto v:o.value("emotions").toArray()){
-        const auto x=v.toObject();auto key=x.value("id").toString();
-        if(key.isEmpty() || emotionIds.contains(key))continue;
-        emotionIds.insert(key);
-        Emotion em{key.toStdString(),str(x.value("name")),safeImage(x.value("image")),bounded(x,"duration",0,0,3600)};
+        const auto x=v.toObject();auto emotionKey=x.value("id").toString();
+        if(emotionKey.isEmpty() || emotionIds.contains(emotionKey))continue;
+        emotionIds.insert(emotionKey);
+        Emotion em{emotionKey.toStdString(),str(x.value("name")),safeImage(x.value("image")),bounded(x,"duration",0,0,3600)};
         if(!em.image.empty())m.emotions.push_back(em);
     }
     return m;
@@ -96,7 +97,18 @@ std::vector<Model> Store::loadAll()const{
     return out;
 }
 bool Store::save(const Model &m)const{return QDir().mkpath(directory(m)+"/Images")&&write(directory(m)+"/model.json",encode(m));}
-bool Store::saveActive(const std::string &id)const{return write(root_+"/settings.json",{{"active",qs(id)}});}
+bool Store::saveActive(const std::string &id)const{
+    auto settings=read(root_+"/settings.json");settings["active"]=qs(id);return write(root_+"/settings.json",settings);
+}
+QString Store::language()const{
+    const auto settings=read(root_+"/settings.json");
+    // Существующие русские модели сохраняют привычный язык после обновления.
+    const auto value=settings.value("language").toString(settings.contains("active")?"ru":"auto");
+    return value=="ru"||value=="en"?value:QString("auto");
+}
+bool Store::saveLanguage(const QString &language)const{
+    auto settings=read(root_+"/settings.json");settings["language"]=language;return write(root_+"/settings.json",settings);
+}
 std::string Store::active()const{return str(read(root_+"/settings.json").value("active"));}
 Model Store::create(const QString &name)const{Model m; m.id=id().toStdString();m.name=name.toStdString();return m;}
 bool Store::duplicate(const Model &from, Model &to,const QString &name)const{

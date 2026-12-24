@@ -9,6 +9,7 @@
 #include <QWidget>
 #include <QComboBox>
 #include <QLabel>
+#include <QSpinBox>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -55,6 +56,7 @@ private:
     std::vector<Model> models;
     int index=0, mark=0;
     QComboBox *modelBox,*audioBox;
+    QSpinBox *canvasWidth,*canvasHeight;
     MeterWidget *meter;
     PreviewWidget *preview;
     QLabel *status;
@@ -75,6 +77,9 @@ private:
     void addEmotion();
     void updateActivity();
     void refreshMarks();
+    void refreshCanvas();
+    void applyCanvas();
+    void canvasFromPng();
     void save();
     void activate(int);
     void addModel();

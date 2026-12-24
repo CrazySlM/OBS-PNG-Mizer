@@ -1,16 +1,42 @@
 # OBS-PNG-Mizer
 
-Лёгкий нативный PNG-тубер для OBS Studio. Целевая версия 0.6.0 — OBS 33.0.3, Windows 10/11 x64.
+[Русская версия](README.ru.md) | [Installation](docs/INSTALL.en.md) | [Specification](docs/SPEC.en.md) | [Development](docs/DEVELOPMENT.en.md)
 
-**Статус:** 0.5.0 успешно запустилась у пользователя в OBS 33.0.3; 0.6.0 — тестовое обновление.
+A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. No browser source, separate application or network service is required.
 
-- Метки громкости и одиночные PNG, независимые IDLE-таймеры.
-- Модели, индивидуальные настройки, русская тёмная док-панель, FAQ и подсказки «?».
-- Дыхание и дрожание (опционально, режимы по громкости).
-- Эмоции из отдельных PNG, горячие клавиши через настройки OBS.
-- Предварительная загрузка текстур и отрисовка средствами OBS.
-- Без браузерного источника, сети и отдельного приложения.
+**Target:** OBS Studio 33.0.3, Windows 10/11 x64. Version 0.7.0 is a test release; a successful build is not a guarantee of runtime compatibility. Version 0.5.0 was confirmed to launch by the project owner.
 
-[Техническое задание](docs/SPEC.md) · [Установка и тестирование](docs/INSTALL.md) · [Архитектура и сборка](docs/DEVELOPMENT.md)
+## Features
 
-Лицензия исходного кода: **GPL-2.0-or-later**. См. LICENSE. Пользовательские изображения остаются отдельными файлами и не лицензируются автоматически вместе с плагином.
+- Any number of unique voice thresholds between −59 and 0 dB; silence is the permanent −60 dB state. Assign a separate PNG to each state.
+- Independent idle images per voice state, with random min/max intervals and adjustable display duration. Voice state changes interrupt idle images immediately.
+- Multiple models, model-specific thresholds, audio source, effects and canvas dimensions. Automatic saving, duplication and local PNG copies.
+- Independent source width and height (16–4096 pixels each). Fit wide or tall avatars without stretching; bottom-center alignment keeps the character grounded.
+- Optional breathing and shaking: always, while speaking, or scaled by voice volume.
+- Separate PNG emotions with optional duration, dock buttons and native OBS hotkeys.
+- Dark dock with live preview, hover help (?) and built-in FAQ. Russian and English interface; automatic language selection follows OBS.
+- Asynchronous PNG decoding and GPU texture preloading; normal rendering uses cached textures, without decoding PNGs each frame.
+
+## Quick start
+
+1. Close OBS and install the Windows x64 build from [Actions](https://github.com/CrazySlM/OBS-PNG-Mizer/actions). Follow the [installation guide](docs/INSTALL.en.md).
+2. Add the **OBS-PNG-Mizer** source to a scene.
+3. Open **Docks → OBS-PNG-Mizer** (or **Tools → OBS-PNG-Mizer**).
+4. Select the OBS microphone/audio source. Select the silence marker and add its base PNG. Double-click the volume scale to add voice thresholds and assign PNGs.
+5. Add idle PNGs, configure their timers, and optionally enable breathing or shaking.
+6. Under **Settings → Source size**, enter width and height or choose **Size from silent PNG**, then **Apply size**. Each model stores its own size.
+7. For English/Russian, choose the language at the top of Settings and restart OBS. Native OBS/OS dialog buttons may follow the host language.
+
+## Source size and performance
+
+A 512×512 canvas costs about 1 MiB per unique RGBA texture; 1024×512 costs 2 MiB, 1920×1080 about 7.9 MiB, and 4096×4096 costs 64 MiB. These estimates exclude temporary RAM, GPU overhead, and previews. Loading a new model may temporarily retain the old textures. Use canvas dimensions close to your art and streaming resolution. The editor warns before applying dimensions estimated to require over 1 GiB of textures.
+
+PNG files of differing aspect ratios fit inside the canvas with transparent padding. Changing models or canvas dimensions can change the source's native resolution; review the OBS scene transform, crop and bounds if necessary. All source instances share the active model.
+
+## Development and licensing
+
+The plugin is native C++17 using libobs, Qt 6 and OBS frontend APIs. See [architecture and build instructions](docs/DEVELOPMENT.en.md), [technical specification](docs/SPEC.en.md) and [changelog](CHANGELOG.md). CI builds against OBS 33.0.3 and packages the DLL, installation instructions and corresponding source.
+
+GPL-2.0-or-later. See [LICENSE](LICENSE). The project may be used, modified and redistributed under the license terms, with applicable license and attribution notices preserved. Your PNG artwork remains separate from the plugin's license.
+
+**Credits:** CrazySlM, project direction and testing. Built with ChatGPT (OpenAI), implementation and documentation.

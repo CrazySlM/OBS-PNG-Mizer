@@ -11,6 +11,11 @@ inline const char *faqHtml=R"FAQ(
 <li>Начните говорить. По шкале увидите громкость своего голоса. Добавьте метку для речи (например, −35 дБ) и назначьте ей PNG. Добавьте столько уровней, сколько нужно. Перетащите метку для изменения порога.</li>
 <li>Для моргания выберите нужную метку и нажмите «+ IDLE». Загрузите моргающий PNG, установите от 3 до 7 секунд и длительность 0,12 секунды. Повторите для других меток.</li>
 </ol>
+<h2>Размер источника</h2>
+<p>В настройках модели укажите ширину и высоту от 16 до 4096 пикселей (по умолчанию 512×512). Кнопка «Размер из PNG молчания» заполнит поля пропорциями исходной картинки; нажмите «Применить размер». PNG вписываются без растяжения, по центру снизу. При смене холста OBS может изменить размер источника в сцене; при необходимости поправьте трансформацию OBS.</p>
+<p>Оценка текстур: ширина × высота × 4 байта × количество уникальных PNG. Например, 1024×512 — 2 МиБ на PNG. Во время загрузки новой модели нужна дополнительная память.</p>
+<h2>Язык</h2>
+<p>В настройках выберите Auto (OBS), Русский или English. Перезапустите OBS, чтобы применить язык.</p>
 <h2>Дыхание и дрожание</h2>
 <p>В настройках откройте «Громкость и движение». Включите нужный эффект. Режим «По громкости» усиливает движение при речи. Оба эффекта по умолчанию выключены. Режим «Постоянное» работает даже в тишине.</p>
 <h2>Эмоции</h2>
@@ -21,7 +26,37 @@ inline const char *faqHtml=R"FAQ(
 <li><b>PNG не видно?</b> Проверьте базовую картинку, видимость источника в сцене и дождитесь окончания загрузки. Используйте PNG с прозрачным фоном.</li>
 <li><b>Моргание слишком быстрое или долгое?</b> Интервал задаётся в секундах, как и длительность. 0,12 с = 120 мс. IDLE прерывается при смене громкости.</li>
 <li><b>Где модели?</b> Кнопка «Открыть папку модели» в настройках. Загруженные файлы копируются туда автоматически. При обновлении DLL модели сохраняются.</li>
-<li><b>Как снизить нагрузку?</b> Закройте док-панель, когда не нужен предпросмотр. Источник продолжит работать в сцене; текстуры остаются в видеопамяти. Все PNG рассчитаны на холст 512×512.</li>
+<li><b>Как снизить нагрузку?</b> Закройте док-панель, когда не нужен предпросмотр. Источник продолжит работать в сцене; текстуры остаются в видеопамяти. Размеры холста задаются в настройках модели. Большой холст увеличивает использование VRAM.</li>
 </ul>
+<hr><p><b>OBS-PNG-Mizer</b> · Идея и проект: CrazySlM. Реализация и документация совместно с ChatGPT (OpenAI). GPL-2.0-or-later.</p>
+)FAQ";
+inline const char *faqHtmlEn=R"FAQ(
+<h2>First run</h2>
+<ol>
+<li>Add an <b>OBS-PNG-Mizer</b> source to your OBS scene and position it like an image.</li>
+<li>Open the OBS-PNG-Mizer dock from the Docks or Tools menu.</li>
+<li>Select a model and open Settings. Select an OBS audio source (microphone or Voicemeeter).</li>
+<li>Select the leftmost −60 dB marker and click Choose PNG. This is the silent image.</li>
+<li>Speak and watch the meter. Add a marker for speech (for example, −35 dB) and assign a PNG. Add as many levels as you need. Drag markers to adjust thresholds.</li>
+<li>For blinking, select the desired marker and click + IDLE. Add a blinking PNG, set the interval to 3–7 seconds and duration to 0.12 seconds. Repeat for other markers.</li>
+</ol>
+<h2>Source size</h2>
+<p>In model settings, choose a width and height between 16 and 4096 pixels (default 512×512). <b>Size from silent PNG</b> fills the fields from the original image; click <b>Apply size</b>. PNGs fit the canvas without stretching, aligned bottom-center. OBS may change the source size in your scene; adjust its transform if needed.</p>
+<p>Estimated texture memory: width × height × 4 bytes × unique PNG count. For example, 1024×512 requires 2 MiB per PNG. Extra RAM and VRAM are used while loading a model.</p>
+<h2>Language</h2>
+<p>Choose Auto (OBS), Russian or English in Settings. Restart OBS to apply the language.</p>
+<h2>Breathing and shake</h2>
+<p>In Settings, open Voice and motion. Enable the desired effect. By volume increases motion during louder speech. Both effects default to off. Always also works in silence.</p>
+<h2>Emotions</h2>
+<p>In Emotions, add a PNG and name. Click its button to override the voice image. A duration of 0 keeps it active until toggled off or reset. A positive duration returns automatically to the current voice state. Set hotkeys in OBS Settings → Hotkeys by searching for PNG-Mizer.</p>
+<h2>Troubleshooting</h2>
+<ul>
+<li><b>No response to voice?</b> Check the microphone in the OBS mixer and select the correct source. Click Refresh audio sources. Set the speech threshold below normal speech peaks but above the noise floor.</li>
+<li><b>No PNG visible?</b> Check the silent image and source visibility in OBS and wait for loading. Use transparent PNGs.</li>
+<li><b>Blink too fast or too slow?</b> Intervals and durations use seconds. 0.12 seconds equals 120 ms. Idle stops when the voice level changes.</li>
+<li><b>Where are my models?</b> Open the model folder in Settings. Imported files are copied automatically. Updating the DLL preserves your models.</li>
+<li><b>Reduce CPU usage?</b> Disable Preview or close the dock when it is not needed. The source continues to work in OBS. Textures remain in VRAM; larger canvases consume more VRAM.</li>
+</ul>
+<hr><p><b>OBS-PNG-Mizer</b> · Idea and project: CrazySlM. Implementation and documentation in collaboration with ChatGPT (OpenAI). GPL-2.0-or-later.</p>
 )FAQ";
 }

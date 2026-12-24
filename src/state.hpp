@@ -27,9 +27,11 @@ struct Effects {
     int shakeMode = 2; // 0 постоянно, 1 речь, 2 пропорционально громкости
     int breathMode = 0;
 };
+constexpr int minCanvasSize=16, maxCanvasSize=4096;
 struct Model {
     std::string id, name, audioUuid;
     std::vector<Level> levels{{}};
+    int width=512, height=512;
     double smooth = .05, release = .15, hysteresis = 2;
     Effects effects;
     std::vector<Emotion> emotions;

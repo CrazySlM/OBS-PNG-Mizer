@@ -14,6 +14,8 @@ public:
     bool save(const Model &m) const;
     bool saveActive(const std::string &id) const;
     std::string active() const;
+    QString language() const;
+    bool saveLanguage(const QString &language) const;
     Model create(const QString &name) const;
     bool duplicate(const Model &from, Model &to, const QString &name) const;
     bool remove(const Model &m) const;

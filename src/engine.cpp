@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "engine.hpp"
 #include <QImageReader>
-#include <QPainter>
+#include "canvas.hpp"
 #include <util/platform.h>
 #include <chrono>
 namespace mizer {
@@ -68,7 +68,7 @@ void Engine::setModel(Model model, QString dir){
         std::lock_guard guard(mutex);
         requested={std::move(model),std::move(dir),++revision};
         // Изменение порогов и эффектов не требует повторной загрузки PNG.
-        if(!worker.valid()&&!uploading&&requested.dir==current.dir&&files(requested.model)==files(current.model)){
+        if(!worker.valid()&&!uploading&&requested.dir==current.dir&&requested.model.width==current.model.width&&requested.model.height==current.model.height&&files(requested.model)==files(current.model)){
             current=requested;started=revision;state.reset(current.model);frame=state.step(current.model,-60,0);
         }
     }
@@ -76,18 +76,14 @@ void Engine::setModel(Model model, QString dir){
 }
 Engine::Decoded Engine::decode(Request request){
     Decoded out;out.request=std::move(request);
+    const int width=out.request.model.width,height=out.request.model.height;
     for(const auto &name:files(out.request.model)){
         QImageReader reader(out.request.dir+"/"+QString::fromStdString(name),"png");
         QImage img=reader.read();
         if(img.isNull()){blog(LOG_WARNING,"[OBS-PNG-Mizer] Invalid PNG: %s",name.c_str());continue;}
-        // Единый холст 512x512 сохраняет положение и размер источника при смене модели.
-        if(img.size()!=QSize(512,512)){
-            QImage canvas(512,512,QImage::Format_RGBA8888_Premultiplied);canvas.fill(Qt::transparent);
-            const auto scaled=img.scaled(512,512,Qt::KeepAspectRatio,Qt::SmoothTransformation);
-            QPainter painter(&canvas);painter.drawImage((512-scaled.width())/2,512-scaled.height(),scaled);painter.end();
-            img=std::move(canvas);
-        }
-        out.images.emplace(name,img.convertToFormat(QImage::Format_RGBA8888_Premultiplied));
+        auto converted=fitCanvas(img,width,height);
+        if(converted.isNull()){blog(LOG_WARNING,"[OBS-PNG-Mizer] Canvas allocation failed");continue;}
+        out.images.emplace(name,std::move(converted));
     }
     return out;
 }
@@ -98,7 +94,8 @@ void Engine::clearTextures(std::map<std::string,Texture>& map){
 void Engine::startDecode(){
     if(worker.valid()||uploading||started==revision)return;
     started=revision;
-    worker=std::async(std::launch::async,&Engine::decode,requested);
+    try{worker=std::async(std::launch::async,&Engine::decode,requested);}
+    catch(const std::exception &e){blog(LOG_ERROR,"[OBS-PNG-Mizer] Cannot start decoder: %s",e.what());}
 }
 void Engine::processLoad(){
     if(worker.valid()&&worker.wait_for(std::chrono::seconds(0))==std::future_status::ready){
@@ -107,17 +104,21 @@ void Engine::processLoad(){
     }
     if(uploading&&uploading->request.revision!=revision){clearTextures(staging);uploading.reset();}
     if(uploading){
-        // Ограничиваем загрузку четырьмя текстурами за кадр; старый набор остаётся до полной замены.
-        for(int n=0;n<4&&!uploading->images.empty();++n){
+        // Ограничиваем загрузку четырьмя текстурами и ориентиром 4 МиБ за кадр; старый набор остаётся до полной замены.
+        size_t bytesUploaded=0;
+        for(int n=0;n<4&&!uploading->images.empty()&&(n==0||bytesUploaded<4*1024*1024);++n){
             auto it=uploading->images.begin();const auto &img=it->second;
+            bytesUploaded+=size_t(img.sizeInBytes());
             const uint8_t *pixels=img.constBits();
-            auto *gpu=gs_texture_create(512,512,GS_RGBA,1,&pixels,0);
+            auto *gpu=gs_texture_create(uint32_t(img.width()),uint32_t(img.height()),GS_RGBA,1,&pixels,0);
             if(gpu)staging.emplace(it->first,Texture{gpu,img.scaled(256,256,Qt::KeepAspectRatio,Qt::FastTransformation)});
             else blog(LOG_WARNING,"[OBS-PNG-Mizer] Texture allocation failed");
             uploading->images.erase(it);
         }
         if(uploading->images.empty()){
             clearTextures(textures);textures.swap(staging);current=std::move(uploading->request);uploading.reset();
+            // Размер OBS публикуем только после полной загрузки, вместе с новым набором текстур.
+            dimensions.store((uint64_t(current.model.width)<<32)|uint64_t(current.model.height),std::memory_order_release);
             state.reset(current.model);frame=state.step(current.model,-60,0);
         }
     }
@@ -157,17 +158,18 @@ void Engine::render(gs_effect_t *effect){
     const bool srgb=gs_framebuffer_srgb_enabled();
     gs_enable_framebuffer_srgb(true);gs_blend_state_push();gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);
     gs_matrix_push();
-    gs_matrix_translate3f(float(256+frame.dx),float(512+frame.dy),0);
+    const float w=float(current.model.width),h=float(current.model.height);
+    gs_matrix_translate3f(float(w/2+frame.dx),float(h+frame.dy),0);
     gs_matrix_scale3f(float(frame.scale),float(frame.scale),1);
-    gs_matrix_translate3f(-256,-512,0);
+    gs_matrix_translate3f(-w/2,-h,0);
     gs_effect_set_texture_srgb(gs_effect_get_param_by_name(effect,"image"),it->second.gpu);
-    gs_draw_sprite(it->second.gpu,0,512,512);
+    gs_draw_sprite(it->second.gpu,0,uint32_t(current.model.width),uint32_t(current.model.height));
     gs_matrix_pop();gs_blend_state_pop();gs_enable_framebuffer_srgb(srgb);
 }
 Engine::Preview Engine::preview(){
     std::lock_guard guard(mutex);
     auto it=textures.find(frame.image);
     if(it==textures.end())it=textures.find(current.model.levels.front().image);
-    return {it==textures.end()?QImage{}:it->second.preview,frame,textures.size(),worker.valid()||uploading||started!=revision};
+    return {it==textures.end()?QImage{}:it->second.preview,frame,textures.size(),worker.valid()||uploading||started!=revision,current.model.width,current.model.height};
 }
 }

@@ -1,0 +1,20 @@
+# Installing the Windows x64 test build
+
+1. Close OBS Studio.
+2. Download the artifact from a successful Windows x64 workflow in [Actions](https://github.com/CrazySlM/OBS-PNG-Mizer/actions). Extract the inner OBS-PNG-Mizer-v0.7.0-windows-x64.zip.
+3. Copy its obs-plugins and data folders into the OBS installation root (usually C:\Program Files\obs-studio). Merge the folders; administrator permission may be required.
+4. Start OBS 33.0.3, add an OBS-PNG-Mizer source, then open Docks → OBS-PNG-Mizer or Tools → OBS-PNG-Mizer.
+5. Choose an OBS audio source, add a base PNG for silence, create thresholds and assign a PNG to each. Add idle images and configure timers. Open Voice and motion to enable effects.
+6. In Settings → Source size, set width and height independently (16–4096 px). Alternatively select Size from silent PNG, then Apply size. Images are fit without stretching, aligned bottom-center, with transparent padding. Wait for texture loading. Existing models default to 512×512. Review the scene transform when changing dimensions.
+7. Select English, Russian or Auto (OBS) in the Language selector and restart OBS to apply the selection. Native OBS/system dialogs may follow the host language.
+8. Add emotion PNGs under Emotions. Assign keys via OBS Settings → Hotkeys, search for PNG-Mizer.
+
+The FAQ tab and hover question marks explain the controls. Model edits save automatically.
+
+## Update / uninstall
+
+With OBS closed, replace the plugin files; model settings remain in the OBS user configuration directory. Back up that directory before testing an update. If OBS fails to launch, remove obs-plugins/64bit/obs-png-mizer.dll and data/obs-plugins/obs-png-mizer from the OBS installation. Do not delete model settings unless you intend to remove them. OBS logs are available under Help → Log Files.
+
+## Runtime validation
+
+This is a test build, not a guarantee of compatibility. Test off-stream: transparency, voice transitions, idle interruption, missing audio, model switching, motion, emotion hotkeys, model persistence, and CPU usage with the dock closed. Test two models with 512×512 and 1024×512 canvases, mixed aspect ratio PNGs, the actual source dimensions and preview. Restart OBS and check size and language persistence, FAQ and tooltips. Compare CPU usage in the same scene/game with the source disabled and enabled.

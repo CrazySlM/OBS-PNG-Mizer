@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "engine.hpp"
 #include "window.hpp"
+#include "i18n.hpp"
 #include <obs-frontend-api.h>
 #include <util/bmem.h>
 #include <QAction>
@@ -10,7 +11,7 @@
 #include <memory>
 
 OBS_DECLARE_MODULE()
-OBS_MODULE_AUTHOR("CrazySlM")
+OBS_MODULE_AUTHOR("CrazySlM | Built with ChatGPT (OpenAI)")
 namespace {
 std::shared_ptr<mizer::Engine> engine;
 QPointer<mizer::Window> window;
@@ -27,7 +28,8 @@ void show(void*p){auto &s=*static_cast<Instance*>(p);if(!s.shown){s.shown=true;+
 void hide(void*p){auto &s=*static_cast<Instance*>(p);if(s.shown){s.shown=false;--s.engine->visible;}}
 void destroy(void*p){hide(p);delete static_cast<Instance*>(p);}
 void render(void*p,gs_effect_t*e){static_cast<Instance*>(p)->engine->render(e);}
-uint32_t size(void*){return 512;}
+uint32_t width(void*p){return static_cast<Instance*>(p)->engine->width();}
+uint32_t height(void*p){return static_cast<Instance*>(p)->engine->height();}
 const char *name(void*){return "OBS-PNG-Mizer";}
 void tick(void*p,float dt){static_cast<mizer::Engine*>(p)->tick(dt);}
 }
@@ -36,9 +38,9 @@ bool obs_module_load(){
     obs_source_info info{};
     info.id="obs_png_mizer";info.type=OBS_SOURCE_TYPE_INPUT;info.output_flags=OBS_SOURCE_VIDEO|OBS_SOURCE_SRGB;
     info.get_name=name;info.create=create;info.destroy=destroy;info.show=show;info.hide=hide;
-    info.get_width=size;info.get_height=size;info.video_render=render;
+    info.get_width=width;info.get_height=height;info.video_render=render;
     obs_register_source(&info);obs_add_tick_callback(tick,engine.get());
-    blog(LOG_INFO,"[OBS-PNG-Mizer] 0.6.0 loaded");
+    blog(LOG_INFO,"[OBS-PNG-Mizer] 0.7.0 loaded");
     return true;
 }
 void obs_module_post_load(){
@@ -46,7 +48,11 @@ void obs_module_post_load(){
     if(!path){blog(LOG_ERROR,"[OBS-PNG-Mizer] No configuration directory");return;}
     const QString root=QString::fromUtf8(path);bfree(path);
     auto *parent=static_cast<QMainWindow*>(obs_frontend_get_main_window());
-    window=new mizer::Window(*engine,mizer::Store(root),nullptr);
+    mizer::Store store(root);
+    const auto language=store.language();
+    mizer::configureLanguage(language,QString::fromUtf8(obs_get_locale()));
+    store.saveLanguage(language);
+    window=new mizer::Window(*engine,std::move(store),nullptr);
     // Штатная док-панель позволяет OBS сохранять расположение и видимость.
     dockRegistered=obs_frontend_add_dock_by_id(dockId,"OBS-PNG-Mizer",window.data());
     if(dockRegistered)dock=qobject_cast<QDockWidget*>(window->parentWidget());
