@@ -24,6 +24,7 @@ public:
     void tick(float seconds);
     void render(gs_effect_t *effect);
     Preview preview();
+    std::string activeEmotion();
     uint32_t width() const { return uint32_t(dimensions.load(std::memory_order_relaxed)>>32); }
     uint32_t height() const { return uint32_t(dimensions.load(std::memory_order_relaxed)); }
     std::atomic<int> visible{0};

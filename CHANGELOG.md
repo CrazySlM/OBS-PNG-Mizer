@@ -1,5 +1,11 @@
 # Changelog / История изменений
 
+## 0.8.2
+- Regular maximizable editor window opened from Tools; separate optional emotion-only dock. / Обычное окно редактора из «Сервис»; отдельный док только для эмоций.
+- Automatic per-field inheritance with muted parent values and explicit reset; markers and idle lists detach on editing. / Автоматическое наследование отдельных параметров, серые родительские значения и сброс; метки и IDLE становятся собственными при изменении.
+- Compact static UI, conditional preview/meter updates, visible-only emotion dock timer. / Компактный статичный интерфейс, перерисовка по изменению, таймер дока только при видимости.
+- Schema 5 with migration of schema 4 models and packages. / Schema 5 с миграцией моделей и пакетов schema 4.
+
 ## 0.8.1
 - Wheel scrolling no longer edits spin boxes or selects combo box items. / Колесо мыши прокручивает страницу, а не редактирует настройки.
 - Exact dB entry and marker reordering with PNG, idle timer and inherited submodel associations preserved. / Точный ввод порога и перестановка меток с сохранением PNG, IDLE и наследования.

@@ -32,7 +32,7 @@ int main(int argc,char **argv){
     model.levels.push_back({-30,model.levels.front().image,{}});
     model.levels[0].randomIdle=true;model.levels[0].groupMin=9;model.levels[0].groupMax=15;
     model.levels[0].idle.push_back({model.levels.front().image,3,7,.2,true,25});
-    mizer::Submodel rage;rage.id="rage";rage.name="Rage";rage.inheritShake=false;rage.effects.shake=true;
+    mizer::Submodel rage;rage.id="rage";rage.name="Rage";rage.overrides=mizer::Shake|mizer::Smooth;rage.smooth=0;rage.effects.shake=true;
     rage.levels={{-60,model.levels.front().image,{}}};mizer::syncMarkers(model,rage);model.submodels.push_back(rage);
     assert(store.save(model));
     const auto package=tmp.path()+"/test.pngmizer";assert(store.exportModel(model,package));
@@ -40,7 +40,7 @@ int main(int argc,char **argv){
     assert(imported.id!=model.id&&imported.width==1024&&imported.submodels.size()==1);
     assert(imported.levels[0].randomIdle&&imported.levels[0].groupMin==9&&imported.levels[0].groupMax==15);
     assert(imported.levels[0].idle[0].chance==25);
-    assert(imported.submodels.front().effects.shake&&!imported.submodels.front().inheritShake);
+    assert(imported.submodels.front().effects.shake&&imported.submodels.front().overrides==(mizer::Shake|mizer::Smooth));
     assert(QFile::exists(store.imagePath(imported,model.levels.front().image)));
     QFile bad(tmp.path()+"/bad.pngmizer");assert(bad.open(QIODevice::WriteOnly));bad.write("MIZERPK1");bad.close();
     assert(!store.importModel(bad.fileName(),imported));
@@ -51,6 +51,16 @@ int main(int argc,char **argv){
     bool found=false;for(const auto &m:store.loadAll())if(m.id==legacy.id){
         found=true;assert(m.submodels.size()==1&&m.submodels[0].id=="old");
         assert(mizer::resolveProfile(m,"old").levels[0].image=="old.png");
+    }
+    assert(found);
+    auto v4=store.create("Schema4");assert(store.save(v4));
+    QFile previous(store.directory(v4)+"/model.json");assert(previous.open(QIODevice::WriteOnly|QIODevice::Truncate));
+    previous.write(R"({"schema":4,"smooth":0.5,"effects":{"breath":true},"submodels":[{"id":"v4","name":"V4","inheritVoice":false,"smooth":0,"release":0.4,"inheritBreath":true,"inheritShake":false,"effects":{"shake":false}}]})");previous.close();
+    found=false;for(const auto &m:store.loadAll())if(m.id==v4.id){
+        found=true;const auto &sub=m.submodels.front();
+        assert(sub.overrides==(mizer::VoiceMask|mizer::ShakeMask));
+        const auto resolved=mizer::resolveProfile(m,"v4");
+        assert(resolved.smooth==0&&resolved.release==.4&&resolved.effects.breath&&!resolved.effects.shake);
     }
     assert(found);
     std::cout<<"canvas and store tests passed\n";

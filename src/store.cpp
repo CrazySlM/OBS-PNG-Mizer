@@ -55,11 +55,11 @@ QJsonObject encodeProfile(const VoiceProfile &m){
 }
 QJsonObject encode(const Model &m){
     auto result=encodeProfile(m);
-    result["schema"]=4;result["width"]=m.width;result["height"]=m.height;result["name"]=qs(m.name);result["audioUuid"]=qs(m.audioUuid);
+    result["schema"]=5;result["width"]=m.width;result["height"]=m.height;result["name"]=qs(m.name);result["audioUuid"]=qs(m.audioUuid);
     QJsonArray subs;
     for(const auto &sub:m.submodels){
         auto o=encodeProfile(sub);o["id"]=qs(sub.id);o["name"]=qs(sub.name);o["defaultImage"]=qs(sub.defaultImage);
-        o["inheritMarkers"]=sub.inheritMarkers;o["inheritVoice"]=sub.inheritVoice;o["inheritBreath"]=sub.inheritBreath;o["inheritShake"]=sub.inheritShake;
+        o["inheritMarkers"]=sub.inheritMarkers;o["overrides"]=int(sub.overrides);
         subs.append(o);
     }
     result["submodels"]=subs;return result;
@@ -99,8 +99,14 @@ Model decode(const QString &key,const QJsonObject &o){
         const auto x=v.toObject();const auto key=x.value("id").toString();
         if(key.isEmpty()||used.contains(key))continue;used.insert(key);
         Submodel sub;sub.id=key.toStdString();sub.name=str(x.value("name"));sub.defaultImage=safeImage(x.value("defaultImage"));
-        sub.inheritMarkers=x.value("inheritMarkers").toBool(true);sub.inheritVoice=x.value("inheritVoice").toBool(true);
-        sub.inheritBreath=x.value("inheritBreath").toBool(true);sub.inheritShake=x.value("inheritShake").toBool(true);
+        sub.inheritMarkers=x.value("inheritMarkers").toBool(true);
+        // Старые отключённые группы сохраняют все свои значения; включённые наследуют каждое поле.
+        if(o.value("schema").toInt()>=5)sub.overrides=uint32_t(x.value("overrides").toInt())&AllOverrides;
+        else {
+            if(!x.value("inheritVoice").toBool(true))sub.overrides|=VoiceMask;
+            if(!x.value("inheritBreath").toBool(true))sub.overrides|=BreathMask;
+            if(!x.value("inheritShake").toBool(true))sub.overrides|=ShakeMask;
+        }
         decodeProfile(sub,x);syncMarkers(m,sub);m.submodels.push_back(std::move(sub));
     }
     // Schema 3: прежние эмоции превращаем в субмодели с резервным PNG.
@@ -184,7 +190,9 @@ bool Store::importModel(const QString &path,Model &out)const{
     QDataStream stream(&file);quint64 length=0;stream>>length;
     if(length==0||length>maxJson||length>quint64(file.bytesAvailable()))return false;
     const auto json=QJsonDocument::fromJson(file.read(qint64(length)));
-    if(!json.isObject()||json.object().value("schema").toInt()!=4)return false;
+    if(!json.isObject())return false;
+    const int schema=json.object().value("schema").toInt();
+    if(schema!=4&&schema!=5)return false;
     auto m=decode(id(),json.object());m.audioUuid.clear(); // UUID микрофона локален машине.
     const auto directoryPath=directory(m);
     if(!QDir().mkpath(directoryPath+"/Images"))return false;

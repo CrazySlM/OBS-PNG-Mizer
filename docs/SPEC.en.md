@@ -25,3 +25,8 @@ A portable .pngmizer package contains JSON plus original PNGs. Import creates a 
 
 ## v0.8.1
 Wheel scrolling does not change numeric fields or closed combo boxes. Exact threshold input and dragging across neighbors preserve all marker associations; −60 dB remains fixed and duplicate thresholds are forbidden. Idle trigger chance 0–100% defaults to 100%. Optional shared interval chooses one enabled positive-chance idle uniformly and rolls its chance, resetting after display or failure. Inheritance and package transfer include new fields; old packages remain compatible. GIF is not supported yet.
+
+## v0.8.2
+- Regular maximizable editor, separate from OBS docks. A separate dock only contains current-model emotion buttons.
+- Per-field automatic fallback for numeric parameters, modes and effect toggles. Muted values mean inherited; editing overrides, Reset restores parent. Marker sets and idle lists detach on edit; missing PNGs inherit. Explicitly disabled idle remains disabled.
+- Compact static UI, preview repaint only on changes.

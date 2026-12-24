@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QSpinBox>
 #include <QTimer>
+#include <QPointer>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <functional>
@@ -20,7 +21,7 @@ public:
     explicit MeterWidget(QWidget *parent=nullptr);
     std::vector<int> marks;
     int selected=0, level=0;
-    bool editable=true;
+    bool editable=true,inherited=false;
     double db=-60;
     std::function<void(int)> selectMark;
     std::function<void(int)> addMark;
@@ -47,6 +48,7 @@ class Window : public QWidget {
 public:
     Window(Engine &engine,Store store,QWidget *parent);
     ~Window()override;
+    QWidget *createEmotionDock();
 protected:
     void showEvent(QShowEvent*)override;
     void hideEvent(QHideEvent*)override;
@@ -58,7 +60,7 @@ private:
     int index=0, mark=0, editSub=-1;
     QComboBox *modelBox,*audioBox,*editBox;
     QSpinBox *canvasWidth,*canvasHeight,*thresholdBox;
-    QPushButton *applyThreshold;
+    QPushButton *applyThreshold,*resetMarkers;
     MeterWidget *meter;
     PreviewWidget *preview;
     QLabel *status;
@@ -67,7 +69,11 @@ private:
     QVBoxLayout *emotionLayout;
     QWidget *emotionPanel=nullptr;
     std::map<std::string,QPushButton*> emotionButtons;
+    QPointer<QWidget> quickDock;
+    QVBoxLayout *quickLayout=nullptr;
+    std::map<std::string,QPushButton*> quickButtons;
     QWidget *editor=nullptr;
+    QTabWidget *editorTabs=nullptr;
     QVBoxLayout *editorLayout;
     QTimer uiTimer,reconnectTimer;
     Model &model(){return models[size_t(index)];}
@@ -82,6 +88,8 @@ private:
     void refreshAudio();
     void refreshEditor();
     void refreshEmotions();
+    void refreshEmotionDock();
+    void ensureOwnIdle();
     void addEmotion();
     void updateActivity();
     void refreshMarks();

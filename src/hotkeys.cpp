@@ -6,7 +6,7 @@
 namespace mizer {
 Hotkeys::Hotkeys(Engine &e):engine(e){
     obs_frontend_add_event_callback(frontendEvent,this);
-    add("obs_png_mizer.emotion.clear",T("PNG-Mizer: сброс субмодели","PNG-Mizer: reset submodel").toStdString(),"","");
+    add("obs_png_mizer.emotion.clear",T("PNG-Mizer: сброс эмоции","PNG-Mizer: reset emotion").toStdString(),"","");
 }
 Hotkeys::~Hotkeys(){
     obs_frontend_remove_event_callback(frontendEvent,this);

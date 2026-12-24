@@ -25,7 +25,7 @@ int main(){
     s.reset(many); assert(s.step(many,-60,.1).image=="a");
     assert(s.step(many,-60,.1).image=="b"); // просроченный IDLE не теряется
     Submodel angry;angry.id="rage";angry.levels={{-60,"rage_idle",{}},{-40,"rage_talk",{}}};
-    angry.inheritShake=false;angry.effects.shake=false;m.submodels.push_back(angry);
+    angry.overrides=Shake;angry.effects.shake=false;m.submodels.push_back(angry);
     auto effective=resolveProfile(m,"rage");
     assert(effective.levels.size()==3&&effective.levels[2].image=="loud");
     assert(effective.effects.breath&&!effective.effects.shake);
@@ -47,10 +47,22 @@ int main(){
     assert(resolveProfile(order,"v").levels[2].image=="variant_talk");
     assert(moveMarker(order,nullptr,2,-20)==-1); // collision
     assert(moveMarker(order,nullptr,0,-50)==-1); // base fixed
-    assert(moveMarker(order,&order.submodels[0],2,-25)==-1); // inherited
-    order.submodels[0].inheritMarkers=false;
+    assert(moveMarker(order,&order.submodels[0],2,-20)==-1); // invalid does not detach
+    assert(order.submodels[0].inheritMarkers);
     assert(moveMarker(order,&order.submodels[0],2,-30)==1);
+    assert(!order.submodels[0].inheritMarkers);
     assert(order.levels[2].db==-10&&order.submodels[0].levels[1].image=="variant_talk");
+    // Только заданное поле перекрывает родителя; 0 и false — собственные значения.
+    auto &emotion=m.submodels.front();
+    emotion.overrides=Smooth|BreathPercent|Shake;
+    emotion.smooth=0;emotion.effects.breathPercent=0;emotion.effects.shake=false;
+    m.smooth=.7;m.release=.8;m.effects.breathPercent=4;m.effects.breathPeriod=6;m.effects.shake=true;
+    effective=resolveProfile(m,"rage");
+    assert(effective.smooth==0&&effective.release==.8&&effective.effects.breathPercent==0&&effective.effects.breathPeriod==6&&!effective.effects.shake);
+    emotion.overrides&=~uint32_t(BreathPercent);
+    m.effects.breathPercent=3;
+    assert(resolveProfile(m,"rage").effects.breathPercent==3);
+
     Model odds;odds.smooth=0;odds.levels={{-60,"base",{{"never",.1,.1,.1,true,0},{"always",.1,.1,.1,true,100}}},{-20,"talk",{}}};
     State r(123);r.reset(odds);assert(r.step(odds,-60,.1).image=="always");
     assert(r.step(odds,-10,.03).image=="talk");

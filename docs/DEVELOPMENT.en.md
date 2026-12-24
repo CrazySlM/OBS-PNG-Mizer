@@ -33,3 +33,6 @@ VoiceProfile and Submodel separate voice/motion overrides from the shared model.
 
 ### v0.8.1
 ScrollSafe ignores QWheelEvent and allows parent propagation. moveMarker reorders the entire Level and moves matching inherited submodel overrides. Shared idle uses a single countdown and a precomputed eligible list. Random draws occur at scheduling/expiry, not per tick; 0/100% need no chance roll. Optional schema-4 fields: chance, randomIdle, groupMin, groupMax.
+
+### v0.8.2
+The editor is a regular Qt::Window with maximize/restore, not an OBS dock. A separate EmotionDock shows current-model emotion buttons; a visible-only 200 ms timer reads the active ID without requesting QImage or enabling audio metering. Schema 5 stores per-field override bits, including zero and false. Schema 4 migrates old group flags to masks. Marker sets and idle lists detach on first edit; resolveProfile stays outside rendering. Schema 4 packages remain readable; schema 5 requires v0.8.2+. Preview and meter repaint only when displayed data changes.

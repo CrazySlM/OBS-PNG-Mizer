@@ -174,6 +174,10 @@ void Engine::render(gs_effect_t *effect){
     gs_draw_sprite(it->second.gpu,0,uint32_t(current.model.width),uint32_t(current.model.height));
     gs_matrix_pop();gs_blend_state_pop();gs_enable_framebuffer_srgb(srgb);
 }
+std::string Engine::activeEmotion(){
+    std::lock_guard<std::mutex> lock(mutex);
+    return selection.active();
+}
 Engine::Preview Engine::preview(){
     std::lock_guard guard(mutex);
     auto it=textures.find(frame.image);

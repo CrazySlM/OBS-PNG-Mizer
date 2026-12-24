@@ -17,9 +17,10 @@ void syncMarkers(const Model &m,Submodel &sub){
 }
 int moveMarker(Model &m,Submodel *sub,size_t index,int db){
     auto &levels=sub?sub->levels:m.levels;
-    if(index==0||index>=levels.size()||db< -59||db>0||(sub&&sub->inheritMarkers))return -1;
+    if(index==0||index>=levels.size()||db< -59||db>0)return -1;
     if(levels[index].db==db)return int(index);
     if(at(levels,db))return -1;
+    if(sub)sub->inheritMarkers=false; // Первое изменение создаёт свой набор меток.
     const int previous=levels[index].db;
     // Перемещаем весь Level, включая PNG и таймеры. Ничего не меняем у соседей.
     levels[index].db=db;
@@ -35,9 +36,17 @@ VoiceProfile resolveProfile(const Model &m,const std::string &id){
     if(it==m.submodels.end())return m;
     const auto &s=*it;
     VoiceProfile p=s;
-    if(s.inheritVoice){p.smooth=m.smooth;p.release=m.release;p.hysteresis=m.hysteresis;}
-    if(s.inheritBreath){p.effects.breath=m.effects.breath;p.effects.breathPercent=m.effects.breathPercent;p.effects.breathPeriod=m.effects.breathPeriod;p.effects.breathMode=m.effects.breathMode;}
-    if(s.inheritShake){p.effects.shake=m.effects.shake;p.effects.shakePixels=m.effects.shakePixels;p.effects.shakeHz=m.effects.shakeHz;p.effects.shakeMode=m.effects.shakeMode;}
+    if(!(s.overrides&Smooth))p.smooth=m.smooth;
+    if(!(s.overrides&Release))p.release=m.release;
+    if(!(s.overrides&Hysteresis))p.hysteresis=m.hysteresis;
+    if(!(s.overrides&Breath))p.effects.breath=m.effects.breath;
+    if(!(s.overrides&BreathPercent))p.effects.breathPercent=m.effects.breathPercent;
+    if(!(s.overrides&BreathPeriod))p.effects.breathPeriod=m.effects.breathPeriod;
+    if(!(s.overrides&BreathMode))p.effects.breathMode=m.effects.breathMode;
+    if(!(s.overrides&Shake))p.effects.shake=m.effects.shake;
+    if(!(s.overrides&ShakePixels))p.effects.shakePixels=m.effects.shakePixels;
+    if(!(s.overrides&ShakeHz))p.effects.shakeHz=m.effects.shakeHz;
+    if(!(s.overrides&ShakeMode))p.effects.shakeMode=m.effects.shakeMode;
     if(s.inheritMarkers){p.levels=m.levels;for(auto &l:p.levels){int db=l.db;l=Level{};l.db=db;if(auto *own=at(s.levels,db))l=*own;}}
     for(auto &l:p.levels){
         const auto *parent=at(m.levels,l.db);

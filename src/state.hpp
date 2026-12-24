@@ -2,6 +2,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <random>
 #include <vector>
 #include <string>
@@ -33,9 +34,18 @@ struct VoiceProfile {
     double smooth = .05, release = .15, hysteresis = 2;
     Effects effects;
 };
+// Бит означает явно заданное значение, включая 0 и false.
+enum Override : uint32_t {
+    Smooth=1u<<0, Release=1u<<1, Hysteresis=1u<<2,
+    Breath=1u<<3, BreathPercent=1u<<4, BreathPeriod=1u<<5, BreathMode=1u<<6,
+    Shake=1u<<7, ShakePixels=1u<<8, ShakeHz=1u<<9, ShakeMode=1u<<10,
+    VoiceMask=Smooth|Release|Hysteresis, BreathMask=Breath|BreathPercent|BreathPeriod|BreathMode,
+    ShakeMask=Shake|ShakePixels|ShakeHz|ShakeMode, AllOverrides=VoiceMask|BreathMask|ShakeMask
+};
 struct Submodel : VoiceProfile {
     std::string id, name;
-    bool inheritMarkers=true, inheritVoice=true, inheritBreath=true, inheritShake=true;
+    bool inheritMarkers=true;
+    uint32_t overrides=0;
     // Миграция прежней статической эмоции; новые PNG имеют приоритет.
     std::string defaultImage;
 };
