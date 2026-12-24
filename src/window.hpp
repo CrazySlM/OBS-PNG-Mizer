@@ -20,6 +20,7 @@ public:
     explicit MeterWidget(QWidget *parent=nullptr);
     std::vector<int> marks;
     int selected=0, level=0;
+    bool editable=true;
     double db=-60;
     std::function<void(int)> selectMark;
     std::function<void(int)> addMark;
@@ -56,7 +57,8 @@ private:
     std::vector<Model> models;
     int index=0, mark=0, editSub=-1;
     QComboBox *modelBox,*audioBox,*editBox;
-    QSpinBox *canvasWidth,*canvasHeight;
+    QSpinBox *canvasWidth,*canvasHeight,*thresholdBox;
+    QPushButton *applyThreshold;
     MeterWidget *meter;
     PreviewWidget *preview;
     QLabel *status;
@@ -94,7 +96,7 @@ private:
     void deleteModel();
     void addLevel(int);
     void removeLevel();
-    void moveLevel(int,int);
+    bool moveLevel(int,int);
     void importBase();
     void addIdle();
     void updatePreview();

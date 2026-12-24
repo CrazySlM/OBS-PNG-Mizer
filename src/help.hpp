@@ -11,6 +11,8 @@ inline const char *faqHtml=R"FAQ(
 <li>Начните говорить. По шкале увидите громкость своего голоса. Добавьте метку для речи (например, −35 дБ) и назначьте ей PNG. Добавьте столько уровней, сколько нужно. Перетащите метку для изменения порога.</li>
 <li>Для моргания выберите нужную метку и нажмите «+ IDLE». Загрузите моргающий PNG, установите от 3 до 7 секунд и длительность 0,12 секунды. Повторите для других меток.</li>
 </ol>
+<h2>Точная настройка меток и IDLE</h2>
+<p>Выберите голосовую метку и введите порог в поле под шкалой. Нажмите «Применить». Метки могут пересекаться при перетаскивании, но одинаковые значения запрещены. Для IDLE выберите отдельные таймеры или общий случайный таймер. Шанс 0% исключает PNG из выбора; 100% всегда запускает выбранное IDLE. При общем таймере сначала выбирается один включённый PNG с шансом выше 0%, затем проверяется его шанс. Новый интервал начинается после показа или неудачи.</p>
 <h2>Размер источника</h2>
 <p>В настройках модели укажите ширину и высоту от 16 до 4096 пикселей (по умолчанию 512×512). Кнопка «Размер из PNG молчания» заполнит поля пропорциями исходной картинки; нажмите «Применить размер». PNG вписываются без растяжения, по центру снизу. При смене холста OBS может изменить размер источника в сцене; при необходимости поправьте трансформацию OBS.</p>
 <p>Оценка текстур: ширина × высота × 4 байта × количество уникальных PNG. Например, 1024×512 — 2 МиБ на PNG. Во время загрузки новой модели нужна дополнительная память.</p>
@@ -43,6 +45,8 @@ inline const char *faqHtmlEn=R"FAQ(
 <li>Speak and watch the meter. Add a marker for speech (for example, −35 dB) and assign a PNG. Add as many levels as you need. Drag markers to adjust thresholds.</li>
 <li>For blinking, select the desired marker and click + IDLE. Add a blinking PNG, set the interval to 3–7 seconds and duration to 0.12 seconds. Repeat for other markers.</li>
 </ol>
+<h2>Exact markers and idle timing</h2>
+<p>Select a marker and type its threshold below the meter, then Apply. Markers may cross when dragged, but duplicate thresholds are not allowed. Choose individual timers or a shared random timer for idle. Chance 0% excludes an image; 100% always triggers when selected. The shared timer chooses one enabled PNG with positive chance, then rolls its chance. A new interval starts after playback or a failed roll.</p>
 <h2>Source size</h2>
 <p>In model settings, choose a width and height between 16 and 4096 pixels (default 512×512). <b>Size from silent PNG</b> fills the fields from the original image; click <b>Apply size</b>. PNGs fit the canvas without stretching, aligned bottom-center. OBS may change the source size in your scene; adjust its transform if needed.</p>
 <p>Estimated texture memory: width × height × 4 bytes × unique PNG count. For example, 1024×512 requires 2 MiB per PNG. Extra RAM and VRAM are used while loading a model.</p>

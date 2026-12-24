@@ -11,12 +11,15 @@ struct Idle {
     std::string image;
     double minSeconds = 3, maxSeconds = 7, duration = .12;
     bool enabled = true;
+    int chance = 100; // Шанс запуска после истечения интервала (0–100%).
 };
 struct Level {
     int db = -60;
     std::string image;
     std::vector<Idle> idle;
     bool ownIdle=false; // Для субмодели: пустой собственный список отключает IDLE.
+    bool randomIdle=false; // Один общий таймер на список.
+    double groupMin=3,groupMax=7;
 };
 struct Effects {
     bool breath = false, shake = false;
@@ -44,6 +47,8 @@ struct Model : VoiceProfile {
 // Строим эффективный профиль только при смене состояния/редактировании, не на каждом кадре.
 VoiceProfile resolveProfile(const Model &m,const std::string &id);
 void syncMarkers(const Model &m,Submodel &sub);
+// Возвращает новый индекс метки или -1, если значение недопустимо/занято.
+int moveMarker(Model &m,Submodel *sub,size_t index,int db);
 std::vector<std::string> imageFiles(const Model &m);
 class Selection {
 public:
@@ -69,10 +74,13 @@ public:
     void reset(const VoiceProfile &m);
     Frame step(const VoiceProfile &m, double db, double dt);
 private:
-    double interval(const Idle &i);
+    double interval(double min,double max);
+    bool roll(int chance);
     void enter(const VoiceProfile &m, size_t level);
     std::mt19937 rng;
     std::vector<double> timers;
+    std::vector<size_t> candidates;
+    double groupLeft=0;
     size_t active = 0;
     int idleIndex = -1;
     double idleLeft = 0, lowerFor = 0, filtered = -60, clock = 0;

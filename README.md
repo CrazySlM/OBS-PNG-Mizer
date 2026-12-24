@@ -4,12 +4,12 @@
 
 A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. No browser source, separate application or network service is required.
 
-**Target:** OBS Studio 33.0.3, Windows 10/11 x64. Version 0.8.0 is a test release; a successful build is not a guarantee of runtime compatibility. Version 0.5.0 was confirmed to launch by the project owner.
+**Target:** OBS Studio 33.0.3, Windows 10/11 x64. Version 0.8.1 is a test release; a successful build is not a guarantee of runtime compatibility. Version 0.5.0 was confirmed to launch by the project owner.
 
 ## Features
 
 - Any number of unique voice thresholds between −59 and 0 dB; silence is the permanent −60 dB state. Assign a separate PNG to each state.
-- Independent idle images per voice state, with random min/max intervals and adjustable display duration. Voice state changes interrupt idle images immediately.
+- Independent idle images per voice state, with random min/max intervals, per-item trigger chance and adjustable display duration; an optional shared timer chooses one random idle. Voice state changes interrupt idle images immediately.
 - Multiple models, model-specific thresholds, audio source, effects and canvas dimensions. Automatic saving, duplication and local PNG copies.
 - Independent source width and height (16–4096 pixels each). Fit wide or tall avatars without stretching; bottom-center alignment keeps the character grounded.
 - Optional breathing and shaking: always, while speaking, or scaled by voice volume.
@@ -21,10 +21,10 @@ A lightweight native PNGTuber plugin for OBS Studio, designed for streaming game
 
 ## Quick start
 
-1. Close OBS and install the Windows x64 build from [Actions](https://github.com/CrazySlM/OBS-PNG-Mizer/actions). Follow the [installation guide](docs/INSTALL.en.md).
+1. Close OBS and install the Windows x64 build from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases) (Actions as fallback). Follow the [installation guide](docs/INSTALL.en.md).
 2. Add the **OBS-PNG-Mizer** source to a scene.
 3. Open **Docks → OBS-PNG-Mizer** (or **Tools → OBS-PNG-Mizer**).
-4. Select the OBS microphone/audio source. Select the silence marker and add its base PNG. Double-click the volume scale to add voice thresholds and assign PNGs.
+4. Select the OBS microphone/audio source. Select the silence marker and add its base PNG. Double-click the volume scale to add voice thresholds and assign PNGs. Enter exact dB or drag across neighboring markers.
 5. Add idle PNGs, configure their timers, and optionally enable breathing or shaking.
 6. Under **Settings → Source size**, enter width and height or choose **Size from silent PNG**, then **Apply size**. Each model stores its own size.
 7. For English/Russian, choose the language at the top of Settings and restart OBS. Native OBS/OS dialog buttons may follow the host language.

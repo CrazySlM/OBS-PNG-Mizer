@@ -38,5 +38,38 @@ int main(){
     m.effects.breathMode=2;s.reset(m);
     assert(s.step(m,-60,.1).scale==1);
     assert(s.step(m,-10,.1).scale>1);
+    Model order;order.levels={{-60,"quiet",{}},{-40,"talk",{{"blink"}}},{-20,"loud",{}}};
+    Submodel variant;variant.id="v";variant.levels={{-60,"",{}},{-40,"variant_talk",{}}};
+    syncMarkers(order,variant);order.submodels.push_back(variant);
+    assert(moveMarker(order,nullptr,1,-10)==2);
+    assert(order.levels[1].image=="loud"&&order.levels[2].image=="talk");
+    assert(order.levels[2].idle[0].image=="blink");
+    assert(resolveProfile(order,"v").levels[2].image=="variant_talk");
+    assert(moveMarker(order,nullptr,2,-20)==-1); // collision
+    assert(moveMarker(order,nullptr,0,-50)==-1); // base fixed
+    assert(moveMarker(order,&order.submodels[0],2,-25)==-1); // inherited
+    order.submodels[0].inheritMarkers=false;
+    assert(moveMarker(order,&order.submodels[0],2,-30)==1);
+    assert(order.levels[2].db==-10&&order.submodels[0].levels[1].image=="variant_talk");
+    Model odds;odds.smooth=0;odds.levels={{-60,"base",{{"never",.1,.1,.1,true,0},{"always",.1,.1,.1,true,100}}},{-20,"talk",{}}};
+    State r(123);r.reset(odds);assert(r.step(odds,-60,.1).image=="always");
+    assert(r.step(odds,-10,.03).image=="talk");
+    odds.levels[0].idle={{"half",.1,.1,.01,true,50}};
+    r.reset(odds);int success=0,miss=0;
+    for(int k=0;k<200;++k){if(r.step(odds,-60,.1).image=="half")++success;else ++miss;}
+    assert(success>0&&miss>0);
+    auto &group=odds.levels[0];group.randomIdle=true;group.groupMin=group.groupMax=.1;
+    group.idle={{"first",60,60,.01,true,100},{"second",60,60,.01,true,100},{"never",60,60,.01,true,0},{"disabled",60,60,.01,false,100}};
+    r.reset(odds);bool first=false,second=false;
+    assert(r.step(odds,-60,.05).image=="base");
+    for(int k=0;k<100;++k){auto f=r.step(odds,-60,.1);
+        assert(f.image=="base"||f.image=="first"||f.image=="second");
+        first|=f.image=="first";second|=f.image=="second";
+    }
+    assert(first&&second);
+    group.idle[0].chance=0;group.idle[1].chance=0;r.reset(odds);
+    assert(r.step(odds,-60,.2).image=="base");
+    Submodel idleChild;idleChild.id="idleChild";odds.submodels.push_back(idleChild);
+    assert(resolveProfile(odds,"idleChild").levels[0].randomIdle);
     std::cout<<"state tests passed\n";
 }

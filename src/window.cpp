@@ -4,6 +4,7 @@
 #include "i18n.hpp"
 #include <QPainter>
 #include <QMouseEvent>
+#include <QWheelEvent>
 #include <QPushButton>
 #include <QDoubleSpinBox>
 #include <QCheckBox>
@@ -36,11 +37,21 @@
 namespace mizer {
 namespace {
 QString qs(const std::string&s){return QString::fromStdString(s);}
+// Колесо мыши прокручивает страницу даже над полем ввода; менять значение можно
+// стрелками самого поля, клавиатурой или явным выбором из списка.
+template<class Control>
+class ScrollSafe final : public Control {
+public:
+    using Control::Control;
+protected:
+    void wheelEvent(QWheelEvent *event) override {event->ignore();}
+};
+
 QPushButton* button(const QString &text,QLayout *layout,const std::function<void()> &fn){
     auto *b=new QPushButton(text);layout->addWidget(b);QObject::connect(b,&QPushButton::clicked,b,fn);return b;
 }
 QDoubleSpinBox* number(double val,double lo,double hi,double step,int decimals,const QString &suffix={}){
-    auto *s=new QDoubleSpinBox;s->setRange(lo,hi);s->setDecimals(decimals);s->setSingleStep(step);s->setValue(val);s->setSuffix(suffix);s->setKeyboardTracking(false);return s;
+    auto *s=new ScrollSafe<QDoubleSpinBox>;s->setRange(lo,hi);s->setDecimals(decimals);s->setSingleStep(step);s->setValue(val);s->setSuffix(suffix);s->setKeyboardTracking(false);return s;
 }
 QLabel* thumbnail(const Store &store,const Model &m,const std::string &file){
     auto *l=new QLabel;l->setFixedSize(54,54);l->setAlignment(Qt::AlignCenter);
@@ -98,7 +109,8 @@ void MeterWidget::paintEvent(QPaintEvent*){
     p.setBrush(QColor("#6ab78b"));p.drawRoundedRect(QRectF(20,22,std::max(0,pixel(int(db))-20),13),3,3);
     for(int i=0;i<int(marks.size());++i){
         int v=i==dragging?proposed:marks[size_t(i)],x=pixel(v);
-        QColor color=i==selected?QColor("#e6b36b"):i==level?QColor("#75dba0"):QColor("#a1a7b2");
+        const bool collision=i==dragging&&std::any_of(marks.begin(),marks.end(),[&](int mark){return mark==proposed&&mark!=marks[size_t(i)];});
+        QColor color=collision?QColor("#e57575"):i==selected?QColor("#e6b36b"):i==level?QColor("#75dba0"):QColor("#a1a7b2");
         p.setPen(QPen(color,2));p.drawLine(x,12,x,45);p.setBrush(color);
         p.drawPolygon(QPolygonF{QPointF(x-5,45),QPointF(x+5,45),QPointF(x,51)});
         if(i==selected||marks.size()<9)p.drawText(QRect(x-22,52,44,18),Qt::AlignCenter,QString::number(v));
@@ -111,16 +123,16 @@ void MeterWidget::mousePressEvent(QMouseEvent*e){
     for(int i=1;i<int(marks.size());++i)if(std::abs(pixel(marks[size_t(i)])-e->position().x())<std::abs(pixel(marks[size_t(best)])-e->position().x()))best=i;
     if(std::abs(pixel(marks[size_t(best)])-e->position().x())>10)return;
     if(selectMark)selectMark(best);
-    if(best){dragging=best;proposed=marks[size_t(best)];}
+    if(best&&editable){dragging=best;proposed=marks[size_t(best)];}
 }
 void MeterWidget::mouseMoveEvent(QMouseEvent*e){
     if(dragging<=0)return;
-    proposed=std::clamp(value(e->position().x()),marks[size_t(dragging-1)]+1,dragging+1<int(marks.size())?marks[size_t(dragging+1)]-1:0);update();
+    proposed=std::clamp(value(e->position().x()),-59,0);update();
 }
 void MeterWidget::mouseReleaseEvent(QMouseEvent*){
     if(dragging>0){int i=dragging;dragging=-1;if(moveMark&&proposed!=marks[size_t(i)])moveMark(i,proposed);update();}
 }
-void MeterWidget::mouseDoubleClickEvent(QMouseEvent*e){dragging=-1;if(addMark)addMark(value(e->position().x()));}
+void MeterWidget::mouseDoubleClickEvent(QMouseEvent*e){dragging=-1;if(editable&&addMark)addMark(value(e->position().x()));}
 void PreviewWidget::paintEvent(QPaintEvent*){
     QPainter p(this);p.fillRect(rect(),QColor("#15171b"));p.setRenderHint(QPainter::SmoothPixmapTransform);
     // Предпросмотр повторяет пропорции реального холста, включая прозрачные поля.
@@ -134,11 +146,11 @@ void PreviewWidget::paintEvent(QPaintEvent*){
     p.scale(data.frame.scale,data.frame.scale);p.drawImage(QRectF(-w/2.,-h,w,h),data.image);p.restore();
 }
 Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),store(std::move(s)),hotkeys(e){
-    setWindowTitle("OBS-PNG-Mizer  ·  0.8");resize(600,720);setMinimumSize(260,280);
+    setWindowTitle("OBS-PNG-Mizer  ·  0.8.1");resize(600,720);setMinimumSize(260,280);
     setStyleSheet(R"(QDialog,QWidget{background:#202328;color:#e5e7eb;} QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox,QPushButton{background:#30343b;border:1px solid #484e58;border-radius:4px;padding:5px;} QPushButton:hover{background:#414650;} QPushButton:disabled{color:#666;} QGroupBox{border:1px solid #414650;border-radius:5px;margin-top:12px;padding-top:10px;} QGroupBox::title{subcontrol-origin:margin;left:10px;} QTabBar::tab{padding:9px 16px;background:#2c3036;} QTabBar::tab:selected{background:#414650;} QScrollArea{border:none;})");
     auto *root=new QVBoxLayout(this);root->setContentsMargins(6,6,6,6);root->setSpacing(6);
     auto *top=new QHBoxLayout;root->addLayout(top);
-    top->addWidget(new QLabel(T("Модель","Model")));modelBox=new QComboBox;top->addWidget(modelBox,1);
+    top->addWidget(new QLabel(T("Модель","Model")));modelBox=new ScrollSafe<QComboBox>;top->addWidget(modelBox,1);
     top->addWidget(question(T("Переключение модели меняет все PNG и индивидуальные настройки громкости. Источник в OBS остаётся прежним.","Switching models changes all PNGs and model-specific voice settings. The OBS source stays the same.")));
     previewToggle=new QCheckBox(T("Предпросмотр","Preview"));previewToggle->setChecked(true);root->addWidget(previewToggle);
     preview=new PreviewWidget;preview->setMinimumHeight(150);preview->setMaximumHeight(200);root->addWidget(preview);
@@ -148,7 +160,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     auto *settingsBody=new QWidget;auto *settings=new QVBoxLayout(settingsBody);settingsScroll->setWidget(settingsBody);
     auto *languageRow=new QHBoxLayout;settings->addLayout(languageRow);
     languageRow->addWidget(helpLabel("Язык / Language",T("Язык интерфейса, FAQ и подписей горячих клавиш. Применяется после перезапуска OBS.","Language of the interface, FAQ and hotkey labels. Takes effect after restarting OBS.")));
-    auto *languageBox=new QComboBox;languageRow->addWidget(languageBox);
+    auto *languageBox=new ScrollSafe<QComboBox>;languageRow->addWidget(languageBox);
     languageBox->addItem("Auto (OBS)", "auto");languageBox->addItem("Русский","ru");languageBox->addItem("English","en");
     languageBox->setCurrentIndex(std::max(0,languageBox->findData(store.language())));
     connect(languageBox,qOverload<int>(&QComboBox::currentIndexChanged),this,[this,languageBox](int i){
@@ -166,20 +178,29 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     addAction(T("Экспорт модели","Export model"),2,0,[this]{exportModel();});addAction(T("Импорт модели","Import model"),2,1,[this]{importModel();});
     settings->addWidget(helpLabel(T("Размер источника","Source size"),T("Ширина и высота холста в пикселях для этой модели. Все PNG вписываются без растяжения и выравниваются по центру снизу. Изменение требует перезагрузки текстур.","Canvas width and height in pixels for this model. All PNGs are fitted without stretching and aligned bottom-center. Changing dimensions reloads the textures.")));
     auto *sizeForm=new QFormLayout;settings->addLayout(sizeForm);
-    canvasWidth=new QSpinBox;canvasHeight=new QSpinBox;
+    canvasWidth=new ScrollSafe<QSpinBox>;canvasHeight=new ScrollSafe<QSpinBox>;
     for(auto *spin:{canvasWidth,canvasHeight}){spin->setRange(minCanvasSize,maxCanvasSize);spin->setSuffix(" px");spin->setKeyboardTracking(false);}
     sizeForm->addRow(T("Ширина","Width"),canvasWidth);sizeForm->addRow(T("Высота","Height"),canvasHeight);
     button(T("Размер из PNG молчания","Size from silent PNG"),settings,[this]{canvasFromPng();});
     button(T("Применить размер","Apply size"),settings,[this]{applyCanvas();});
     settings->addWidget(helpLabel(T("Аудиоисточник OBS","OBS audio source"),T("Выберите микрофон или Voicemeeter из микшера OBS. Если его нет в списке, нажмите обновить.","Choose your microphone or Voicemeeter from the OBS audio mixer. Refresh the list if it is missing.")));
-    audioBox=new QComboBox;settings->addWidget(audioBox);
+    audioBox=new ScrollSafe<QComboBox>;settings->addWidget(audioBox);
     button(T("Обновить аудиоисточники","Refresh audio sources"),settings,[this]{refreshAudio();engine.reconnectAudio();});
     button(T("Открыть папку модели","Open model folder"),settings,[this]{QDesktopServices::openUrl(QUrl::fromLocalFile(store.directory(model())));});
     settings->addWidget(helpLabel(T("Редактировать состояние","Edit state"),T("Выбор редактора не переключает модель в эфире. Субмодели активируются на отдельной вкладке или горячими клавишами.","Selecting the editor does not switch the live model. Activate submodels in their tab or by hotkey.")));
-    editBox=new QComboBox;settings->addWidget(editBox);
+    editBox=new ScrollSafe<QComboBox>;settings->addWidget(editBox);
     connect(editBox,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int i){if(i>=0)selectEditor(i-1);});
     settings->addWidget(helpLabel(T("Шкала громкости","Voice level"),T("Слева тишина −60 дБ, справа максимальный сигнал 0 дБ. Активируется самый высокий достигнутый порог. Двойной щелчок добавляет метку; зажмите и перетащите её.","Silence is −60 dB on the left, maximum signal is 0 dB on the right. The highest crossed threshold becomes active. Double-click to add a marker; drag to move it.")));
     meter=new MeterWidget;settings->addWidget(meter);
+    auto *thresholdRow=new QHBoxLayout;settings->addLayout(thresholdRow);
+    thresholdRow->addWidget(helpLabel(T("Порог выбранной метки","Selected threshold"),T("Введите точное значение от −59 до 0 дБ. Метки могут менять порядок; −60 дБ закреплена, повторяющиеся значения запрещены.","Enter an exact value from −59 to 0 dB. Markers can change order; −60 dB is fixed and duplicates are not allowed.")),1);
+    thresholdBox=new ScrollSafe<QSpinBox>;thresholdBox->setRange(-60,0);thresholdBox->setSuffix(T(" дБ"," dB"));thresholdBox->setKeyboardTracking(false);thresholdRow->addWidget(thresholdBox);
+    applyThreshold=button(T("Применить","Apply"),thresholdRow,[this]{
+        if(!moveLevel(mark,thresholdBox->value())){
+            QMessageBox::warning(this,T("Порог","Threshold"),T("Порог занят или недоступен. Выберите свободное значение от −59 до 0 дБ.","Threshold is occupied or unavailable. Choose an unused value from −59 to 0 dB."));
+            refreshMarks();
+        }
+    });
     auto *bar=new QHBoxLayout;settings->addLayout(bar);
     button(T("+ Метка","+ Marker"),bar,[this]{addLevel(int(meter->db));});button(T("Удалить метку","Delete marker"),bar,[this]{removeLevel();});
     auto *body=new QWidget;editorLayout=new QVBoxLayout(body);editorLayout->setContentsMargins(0,0,0,0);settings->addWidget(body);settings->addStretch();
@@ -192,7 +213,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     connect(previewToggle,&QCheckBox::toggled,this,[this](bool on){preview->setVisible(on);updateActivity();});
     connect(pages,&QTabWidget::currentChanged,this,[this](int){updateActivity();});
     meter->selectMark=[this](int n){mark=n;refreshMarks();refreshEditor();};
-    meter->addMark=[this](int n){addLevel(n);};meter->moveMark=[this](int n,int d){moveLevel(n,d);};
+    meter->addMark=[this](int n){addLevel(n);};meter->moveMark=[this](int n,int d){if(!moveLevel(n,d))refreshMarks();};
     connect(modelBox,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int i){if(i>=0)activate(i);});
     connect(audioBox,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int i){if(i>=0){model().audioUuid=audioBox->itemData(i).toString().toStdString();save();}});
     models=store.loadAll();
@@ -264,7 +285,10 @@ void Window::applyCanvas(){
 }
 void Window::refreshMarks(){
     meter->marks.clear();for(auto &l:profile().levels)meter->marks.push_back(l.db);
-    meter->selected=mark;meter->update();
+    meter->selected=mark;meter->editable=!(sub()&&sub()->inheritMarkers);meter->update();
+    const bool editable=mark>0&&meter->editable;
+    thresholdBox->setEnabled(editable);applyThreshold->setEnabled(editable);
+    thresholdBox->setRange(editable?-59:-60,0);thresholdBox->setValue(level().db);
 }
 void Window::save(){
     if(editSub<0)for(auto &s:model().submodels)syncMarkers(model(),s);
@@ -330,9 +354,12 @@ void Window::addLevel(int db){
     mark=int(it-levels.begin());Level l;l.db=db;levels.insert(it,l);refreshMarks();refreshEditor();save();
 }
 void Window::removeLevel(){if(!mark||(sub()&&sub()->inheritMarkers))return;auto &l=profile().levels;l.erase(l.begin()+mark);mark=std::max(0,mark-1);refreshMarks();refreshEditor();save();}
-void Window::moveLevel(int i,int db){if(i<=0||i>=int(profile().levels.size())||(sub()&&sub()->inheritMarkers))return;
-    if(!sub()){const int previous=profile().levels[size_t(i)].db;for(auto &s:model().submodels)if(s.inheritMarkers)for(auto &l:s.levels)if(l.db==previous)l.db=db;}
-    profile().levels[size_t(i)].db=db;mark=i;refreshMarks();refreshEditor();save();}
+bool Window::moveLevel(int i,int db){
+    if(i<0)return false;
+    const int moved=moveMarker(model(),sub(),size_t(i),db);
+    if(moved<0)return false;
+    mark=moved;refreshMarks();refreshEditor();save();return true;
+}
 void Window::importBase(){
     auto path=selectPng(this);if(path.isEmpty())return;
     auto name=store.importPng(model(),path);if(name.empty()){QMessageBox::warning(this,"PNG",T("Не удалось прочитать изображение.","Could not read the image."));return;}
@@ -364,18 +391,39 @@ void Window::refreshEditor(){
         auto *inheritIdle=new QCheckBox(T("Наследовать IDLE","Inherit idle"));inheritIdle->setChecked(!level().ownIdle);vl->addWidget(inheritIdle);
         connect(inheritIdle,&QCheckBox::toggled,this,[this](bool on){level().ownIdle=!on;refreshEditor();save();});
     }
-    vl->addWidget(helpLabel(T("IDLE · от/до и длительность (сек.)","Idle · min/max interval and duration (sec)"),T("Например, от 3 до 7 с: картинка появляется случайно через 3–7 секунд. Длительность 0,12 с — моргание на 120 мс. IDLE прерывается при смене уровня.","For example, 3 to 7 seconds means the image appears at a random interval between 3 and 7 seconds. A duration of 0.12 seconds is a 120 ms blink. Idle is interrupted by a voice level change.")));
-    for(size_t n=0;(!sub()||level().ownIdle)&&n<level().idle.size();++n){
-        auto &i=level().idle[n];auto *row=new QHBoxLayout;vl->addLayout(row);
-        row->addWidget(thumbnail(store,model(),i.image));auto *enabled=new QCheckBox;enabled->setChecked(i.enabled);row->addWidget(enabled);
-        auto *a=number(i.minSeconds,.01,86400,.1,2),*b=number(i.maxSeconds,.01,86400,.1,2),*d=number(i.duration,.01,86400,.01,2);
-        a->setToolTip(T("Минимальный интервал в секундах","Minimum interval in seconds"));b->setToolTip(T("Максимальный интервал в секундах","Maximum interval in seconds"));d->setToolTip(T("Длительность показа в секундах","Display duration in seconds"));
-        row->addWidget(a);row->addWidget(b);row->addWidget(d);
+    const bool editIdle=!sub()||level().ownIdle;
+    if(editIdle){
+        auto *idleMode=new ScrollSafe<QComboBox>;idleMode->addItems({T("Отдельные таймеры","Individual timers"),T("Общий случайный таймер","Shared random timer")});
+        idleMode->setCurrentIndex(level().randomIdle?1:0);
+        auto *modeForm=new QFormLayout;vl->addLayout(modeForm);
+        modeForm->addRow(helpLabel(T("Режим IDLE","Idle mode"),T("Отдельные: каждый PNG имеет свой интервал. Общий: по истечении интервала случайно выбирается один включённый PNG с шансом выше 0%, затем проверяется его шанс. При неудаче начинается новый отсчёт.","Individual: each PNG has its own interval. Shared: choose one enabled PNG with a chance above 0%, then roll its chance. A failed roll starts a new interval.")),idleMode);
+        connect(idleMode,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int n){level().randomIdle=n==1;refreshEditor();save();});
+        if(level().randomIdle){
+            auto *a=number(level().groupMin,.01,86400,.1,2,T(" с"," s")),*b=number(level().groupMax,.01,86400,.1,2,T(" с"," s"));
+            modeForm->addRow(T("Общий интервал от","Shared min interval"),a);modeForm->addRow(T("Общий интервал до","Shared max interval"),b);
+            connect(a,&QDoubleSpinBox::editingFinished,this,[this,a,b]{level().groupMin=a->value();level().groupMax=std::max(level().groupMin,b->value());b->setValue(level().groupMax);save();});
+            connect(b,&QDoubleSpinBox::editingFinished,this,[this,a,b]{level().groupMax=b->value();level().groupMin=std::min(level().groupMax,a->value());a->setValue(level().groupMin);save();});
+        }
+        vl->addWidget(helpLabel(T("Шанс показа IDLE","Idle trigger chance"),T("100% — всегда при готовом таймере; 50% — половина попыток в среднем; 0% — не показывать. При смене уровня IDLE сразу прерывается.","100% always triggers when due; 50% succeeds on half of attempts on average; 0% never shows. Changing voice level interrupts idle immediately.")));
+    }
+    for(size_t n=0;editIdle&&n<level().idle.size();++n){
+        auto &i=level().idle[n];auto *card=new QGroupBox;vl->addWidget(card);
+        auto *box=new QVBoxLayout(card);auto *row=new QHBoxLayout;box->addLayout(row);
+        row->addWidget(thumbnail(store,model(),i.image));auto *enabled=new QCheckBox(T("Включено","Enabled"));enabled->setChecked(i.enabled);row->addWidget(enabled,1);
         connect(enabled,&QCheckBox::toggled,this,[this,n](bool v){level().idle[n].enabled=v;save();});
-        connect(a,&QDoubleSpinBox::editingFinished,this,[this,n,a,b]{auto &i=level().idle[n];i.minSeconds=a->value();i.maxSeconds=std::max(i.minSeconds,b->value());b->setValue(i.maxSeconds);save();});
-        connect(b,&QDoubleSpinBox::editingFinished,this,[this,n,a,b]{auto &i=level().idle[n];i.maxSeconds=b->value();i.minSeconds=std::min(i.maxSeconds,a->value());a->setValue(i.minSeconds);save();});
-        connect(d,&QDoubleSpinBox::editingFinished,this,[this,n,d]{level().idle[n].duration=d->value();save();});
         button(T("Удалить","Delete"),row,[this,n]{auto &v=level().idle;v.erase(v.begin()+n);refreshEditor();save();});
+        auto *form=new QFormLayout;box->addLayout(form);
+        if(!level().randomIdle){
+            auto *a=number(i.minSeconds,.01,86400,.1,2,T(" с"," s")),*b=number(i.maxSeconds,.01,86400,.1,2,T(" с"," s"));
+            form->addRow(T("Интервал от","Min interval"),a);form->addRow(T("Интервал до","Max interval"),b);
+            connect(a,&QDoubleSpinBox::editingFinished,this,[this,n,a,b]{auto &i=level().idle[n];i.minSeconds=a->value();i.maxSeconds=std::max(i.minSeconds,b->value());b->setValue(i.maxSeconds);save();});
+            connect(b,&QDoubleSpinBox::editingFinished,this,[this,n,a,b]{auto &i=level().idle[n];i.maxSeconds=b->value();i.minSeconds=std::min(i.maxSeconds,a->value());a->setValue(i.minSeconds);save();});
+        }
+        auto *d=number(i.duration,.01,86400,.01,2,T(" с"," s"));
+        auto *chance=new ScrollSafe<QSpinBox>;chance->setRange(0,100);chance->setSuffix(" %");chance->setValue(i.chance);chance->setKeyboardTracking(false);
+        form->addRow(T("Длительность","Duration"),d);form->addRow(T("Шанс","Chance"),chance);
+        connect(d,&QDoubleSpinBox::editingFinished,this,[this,n,d]{level().idle[n].duration=d->value();save();});
+        connect(chance,&QSpinBox::editingFinished,this,[this,n,chance]{level().idle[n].chance=chance->value();save();});
     }
     button("+ IDLE",vl,[this]{addIdle();});vl->addStretch();
     auto *settings=new QWidget;auto *form=new QFormLayout(settings);tabs->addTab(settings,T("Громкость и движение","Voice and motion"));
@@ -404,14 +452,14 @@ void Window::refreshEditor(){
     field(T("Амплитуда дыхания","Breath amplitude"),e.breathPercent,0,5,.1,1," %",T("Максимальное увеличение размера персонажа.","Maximum increase in character size."));
     field(T("Период дыхания","Breath period"),e.breathPeriod,1,10,.1,1,T(" с"," s"),T("Продолжительность полного вдоха и выдоха.","Duration of a full inhale and exhale."));
     const QString modeTip=T("Постоянное — эффект работает в тишине; при разговоре — после первой голосовой метки; по громкости — усиливается при более громком голосе.","Always works in silence; speaking starts above the first voice marker; by volume increases the intensity with louder speech.");
-    auto *breathMode=new QComboBox;breathMode->addItems({T("Постоянное","Always"),T("При разговоре","While speaking"),T("По громкости","By volume")});breathMode->setCurrentIndex(e.breathMode);
+    auto *breathMode=new ScrollSafe<QComboBox>;breathMode->addItems({T("Постоянное","Always"),T("При разговоре","While speaking"),T("По громкости","By volume")});breathMode->setCurrentIndex(e.breathMode);
     form->addRow(helpLabel(T("Режим дыхания","Breathing mode"),modeTip),breathMode);
     connect(breathMode,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int v){profile().effects.breathMode=v;save();});
     group(T("Дрожание","Shake"),sub()?&sub()->inheritShake:nullptr);
     toggle(T("Дрожание","Shake"),e.shake,T("Небольшое синусоидальное смещение PNG. Изображения не перерисовываются.","Small sinusoidal movement of the PNG. The textures are not regenerated."));
     field(T("Амплитуда дрожания","Shake amplitude"),e.shakePixels,0,15,1,1," px",T("Максимальное смещение в пикселях выбранного холста.","Maximum displacement in pixels of the selected canvas."));
     field(T("Частота дрожания","Shake frequency"),e.shakeHz,1,30,1,1,T(" Гц"," Hz"),T("Число колебаний в секунду; для мягкого эффекта начните с 5–8 Гц.","Oscillations per second. For a gentle effect start at 5–8 Hz."));
-    auto *mode=new QComboBox;mode->addItems({T("Постоянное","Always"),T("При разговоре","While speaking"),T("По громкости","By volume")});mode->setCurrentIndex(e.shakeMode);form->addRow(helpLabel(T("Режим дрожания","Shake mode"),modeTip),mode);
+    auto *mode=new ScrollSafe<QComboBox>;mode->addItems({T("Постоянное","Always"),T("При разговоре","While speaking"),T("По громкости","By volume")});mode->setCurrentIndex(e.shakeMode);form->addRow(helpLabel(T("Режим дрожания","Shake mode"),modeTip),mode);
     connect(mode,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int v){profile().effects.shakeMode=v;save();});
 }
 void Window::addEmotion(){

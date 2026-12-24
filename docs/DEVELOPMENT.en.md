@@ -30,3 +30,6 @@ Actual runtime behavior, ABI compatibility, scene transforms and CPU overhead mu
 
 ## v0.8
 VoiceProfile and Submodel separate voice/motion overrides from the shared model. resolveProfile resolves inheritance only on switching or editing. Selection stores a persistent choice and a stack of held submodels. Engine preloads all referenced textures. Schema 4 migrates legacy emotions to fallback PNG submodels and preserves toggle hotkey IDs; .hold is appended for hold bindings. The portable package MIZERPK1 is not ZIP: 8-byte magic, big-endian uint64 JSON length, UTF-8 JSON, then each unique referenced PNG in lexicographically sorted filename order encoded as big-endian uint64 size followed by original bytes. Only safe filenames from validated model JSON are used. Tests cover package round trips and migration. Instant help uses a Qt tooltip widget shown/hidden directly on enter/leave/hide.
+
+### v0.8.1
+ScrollSafe ignores QWheelEvent and allows parent propagation. moveMarker reorders the entire Level and moves matching inherited submodel overrides. Shared idle uses a single countdown and a precomputed eligible list. Random draws occur at scheduling/expiry, not per tick; 0/100% need no chance roll. Optional schema-4 fields: chance, randomIdle, groupMin, groupMax.

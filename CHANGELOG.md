@@ -1,5 +1,12 @@
 # Changelog / История изменений
 
+## 0.8.1
+- Wheel scrolling no longer edits spin boxes or selects combo box items. / Колесо мыши прокручивает страницу, а не редактирует настройки.
+- Exact dB entry and marker reordering with PNG, idle timer and inherited submodel associations preserved. / Точный ввод порога и перестановка меток с сохранением PNG, IDLE и наследования.
+- Per-idle trigger chance and optional shared random timer per voice level. / Индивидуальная вероятность IDLE и общий случайный таймер на метку.
+- Old models and portable packages retain their independent timers and 100% probability defaults. / Старые модели и пакеты сохраняют поведение по умолчанию.
+- Test release; runtime verification in OBS pending. / Тестовый релиз; требуется проверка в OBS.
+
 ## 0.8.0
 - Voice-reactive submodels with inherited/independent settings, toggle/hold. / Голосовые субмодели с наследованием, переключением и удержанием.
 - Single-file model transfer, migration from 0.7. / Перенос модели одним файлом, миграция 0.7.

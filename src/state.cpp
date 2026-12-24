@@ -15,6 +15,21 @@ void syncMarkers(const Model &m,Submodel &sub){
     }
     sub.levels=std::move(result);
 }
+int moveMarker(Model &m,Submodel *sub,size_t index,int db){
+    auto &levels=sub?sub->levels:m.levels;
+    if(index==0||index>=levels.size()||db< -59||db>0||(sub&&sub->inheritMarkers))return -1;
+    if(levels[index].db==db)return int(index);
+    if(at(levels,db))return -1;
+    const int previous=levels[index].db;
+    // Перемещаем весь Level, включая PNG и таймеры. Ничего не меняем у соседей.
+    levels[index].db=db;
+    std::sort(levels.begin(),levels.end(),[](const Level &a,const Level &b){return a.db<b.db;});
+    if(!sub)for(auto &child:m.submodels)if(child.inheritMarkers){
+        for(auto &l:child.levels)if(l.db==previous)l.db=db;
+        syncMarkers(m,child);
+    }
+    return int(std::find_if(levels.begin(),levels.end(),[db](const Level &l){return l.db==db;})-levels.begin());
+}
 VoiceProfile resolveProfile(const Model &m,const std::string &id){
     const auto it=std::find_if(m.submodels.begin(),m.submodels.end(),[&](const auto &s){return s.id==id;});
     if(it==m.submodels.end())return m;
@@ -29,7 +44,9 @@ VoiceProfile resolveProfile(const Model &m,const std::string &id){
         if(!parent){for(const auto &candidate:m.levels)if(candidate.db<=l.db)parent=&candidate;}
         if(l.image.empty())l.image=!s.defaultImage.empty()?s.defaultImage:parent?parent->image:std::string{};
         // Не возвращаем обычное лицо при моргании мигрированной статической эмоции.
-        if(!l.ownIdle&&s.defaultImage.empty()&&parent)l.idle=parent->idle;
+        if(!l.ownIdle&&s.defaultImage.empty()&&parent){
+            l.idle=parent->idle;l.randomIdle=parent->randomIdle;l.groupMin=parent->groupMin;l.groupMax=parent->groupMax;
+        }
     }
     return p;
 }
@@ -51,13 +68,25 @@ void Selection::validate(const Model &m){
     if(missing(selected))selected.clear();
     held.erase(std::remove_if(held.begin(),held.end(),missing),held.end());
 }
-double State::interval(const Idle &i) {
-    return std::uniform_real_distribution<double>(i.minSeconds, i.maxSeconds)(rng);
+double State::interval(double min,double max) {
+    return min==max?min:std::uniform_real_distribution<double>(min,max)(rng);
+}
+bool State::roll(int chance){
+    // 0 и 100 не требуют работы генератора. Промежуточные шансы проверяются только по таймеру.
+    return chance>=100||(chance>0&&std::uniform_int_distribution<int>(1,100)(rng)<=chance);
 }
 void State::enter(const VoiceProfile &m, size_t level) {
     active = level; idleIndex = -1; idleLeft = 0; lowerFor = 0;
-    timers.clear();
-    for (const auto &i : m.levels[level].idle) timers.push_back(interval(i));
+    timers.clear();candidates.clear();groupLeft=0;
+    const auto &l=m.levels[level];
+    if(l.randomIdle){
+        for(size_t j=0;j<l.idle.size();++j){
+            const auto &i=l.idle[j];if(i.enabled&&!i.image.empty()&&i.chance>0)candidates.push_back(j);
+        }
+        if(!candidates.empty())groupLeft=interval(l.groupMin,l.groupMax);
+    }else{
+        for(const auto &i:l.idle)timers.push_back(i.enabled&&!i.image.empty()&&i.chance>0?interval(i.minSeconds,i.maxSeconds):0);
+    }
 }
 void State::reset(const VoiceProfile &m) {
     filtered = -60; clock = 0;
@@ -79,18 +108,33 @@ Frame State::step(const VoiceProfile &m, double db, double dt) {
         if (lowerFor >= m.release) enter(m, target);
     } else lowerFor = 0;
     const auto &level = m.levels[active];
-    // Таймеры уровня идут параллельно. Просроченные ждут завершения текущего IDLE.
-    for (size_t j=0; j<timers.size(); ++j)
-        if (active == previous && level.idle[j].enabled && int(j)!=idleIndex) timers[j] -= dt;
-    if (idleIndex >= 0 && (idleLeft -= dt) <= 0) {
-        timers[size_t(idleIndex)] = interval(level.idle[size_t(idleIndex)]);
-        idleIndex = -1;
-    }
-    if (idleIndex < 0) {
-        for (size_t j=0; j<timers.size(); ++j) {
+    if(level.randomIdle){
+        // Общий таймер: O(1) на тик, случайный выбор только по истечении интервала.
+        // Новый интервал отсчитываем после показа или неудачного броска.
+        if(idleIndex>=0){
+            if((idleLeft-=dt)<=0){idleIndex=-1;groupLeft=interval(level.groupMin,level.groupMax);}
+        }else if(active==previous&&!candidates.empty()&&(groupLeft-=dt)<=0){
+            const auto j=candidates.size()==1?candidates.front():candidates[std::uniform_int_distribution<size_t>(0,candidates.size()-1)(rng)];
             const auto &i=level.idle[j];
-            if (i.enabled && !i.image.empty() && timers[j]<=0) {
-                idleIndex=int(j); idleLeft=i.duration; break;
+            if(roll(i.chance)){idleIndex=int(j);idleLeft=i.duration;}
+            else groupLeft=interval(level.groupMin,level.groupMax);
+        }
+    }else{
+        // Независимые таймеры идут параллельно. Просроченные ждут конца текущего IDLE.
+        for (size_t j=0; j<timers.size(); ++j)
+            if (active == previous && level.idle[j].enabled && level.idle[j].chance>0 && int(j)!=idleIndex) timers[j] -= dt;
+        if (idleIndex >= 0 && (idleLeft -= dt) <= 0) {
+            const auto &i=level.idle[size_t(idleIndex)];
+            timers[size_t(idleIndex)] = interval(i.minSeconds,i.maxSeconds);
+            idleIndex = -1;
+        }
+        if (idleIndex < 0) {
+            for (size_t j=0; j<timers.size(); ++j) {
+                const auto &i=level.idle[j];
+                if (i.enabled && i.chance>0 && !i.image.empty() && timers[j]<=0) {
+                    if(roll(i.chance)){idleIndex=int(j);idleLeft=i.duration;break;}
+                    timers[j]=interval(i.minSeconds,i.maxSeconds);
+                }
             }
         }
     }

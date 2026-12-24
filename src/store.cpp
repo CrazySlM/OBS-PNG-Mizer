@@ -46,8 +46,8 @@ QJsonObject encodeProfile(const VoiceProfile &m){
     QJsonArray levels;
     for(const auto &l:m.levels){
         QJsonArray idle;
-        for(const auto &i:l.idle) idle.append(QJsonObject{{"image",qs(i.image)},{"min",i.minSeconds},{"max",i.maxSeconds},{"duration",i.duration},{"enabled",i.enabled}});
-        levels.append(QJsonObject{{"db",l.db},{"image",qs(l.image)},{"idle",idle},{"ownIdle",l.ownIdle}});
+        for(const auto &i:l.idle) idle.append(QJsonObject{{"image",qs(i.image)},{"min",i.minSeconds},{"max",i.maxSeconds},{"duration",i.duration},{"enabled",i.enabled},{"chance",i.chance}});
+        levels.append(QJsonObject{{"db",l.db},{"image",qs(l.image)},{"idle",idle},{"ownIdle",l.ownIdle},{"randomIdle",l.randomIdle},{"groupMin",l.groupMin},{"groupMax",l.groupMax}});
     }
     const auto &e=m.effects;
     return {{"smooth",m.smooth},{"release",m.release},{"hysteresis",m.hysteresis},{"levels",levels},{"effects",QJsonObject{{"breath",e.breath},{"shake",e.shake},
@@ -73,10 +73,13 @@ void decodeProfile(VoiceProfile &m,const QJsonObject &o){
         level.db=int(bounded(l,"db",-60,-60,0));
         if(used.contains(level.db)) continue;
         used.insert(level.db); level.image=safeImage(l.value("image"));level.ownIdle=l.value("ownIdle").toBool(false);
+        level.randomIdle=l.value("randomIdle").toBool(false);
+        level.groupMin=bounded(l,"groupMin",3,.01,86400);
+        level.groupMax=bounded(l,"groupMax",7,level.groupMin,86400);
         for(auto a:l.value("idle").toArray()){
             const auto x=a.toObject(); Idle i; i.image=safeImage(x.value("image"));
             i.minSeconds=bounded(x,"min",3,.01,86400); i.maxSeconds=bounded(x,"max",7,i.minSeconds,86400);
-            i.duration=bounded(x,"duration",.12,.01,86400); i.enabled=x.value("enabled").toBool(true);
+            i.duration=bounded(x,"duration",.12,.01,86400); i.enabled=x.value("enabled").toBool(true);i.chance=int(bounded(x,"chance",100,0,100));
             level.idle.push_back(i);
         }
         m.levels.push_back(level);
