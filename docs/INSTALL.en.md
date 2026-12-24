@@ -1,4 +1,4 @@
-# Installing the Windows x64 test build
+# Installing OBS-PNG-Mizer for Windows x64
 
 1. Close OBS Studio.
 2. Download OBS-PNG-Mizer-v1.0.0-obs-33.0.3-windows-x64.zip from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases). If using the Actions artifact instead, extract the inner ZIP first. Extract the release ZIP.

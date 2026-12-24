@@ -1,10 +1,12 @@
 # OBS-PNG-Mizer
 
-[Русская версия](README.ru.md) | [Installation](docs/INSTALL.en.md) | [Specification](docs/SPEC.en.md) | [Development](docs/DEVELOPMENT.en.md)
+[Русская версия](README.ru.md) | [Installation](docs/INSTALL.en.md) | [Specification](docs/SPEC.en.md) | [Development](docs/DEVELOPMENT.en.md) | [AI model prompt](AI-PROMPT.md)
 
 A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. No browser source, separate application or network service is required.
 
-**Target:** OBS Studio 33.0.3, Windows 10/11 x64. Version 1.0.0 is a test release; a successful build is not a guarantee of runtime compatibility. Version 0.5.0 was confirmed to launch by the project owner.
+**Target:** OBS Studio 33.0.3, Windows 10/11 x64. Version 1.0.0 is a stable release, tested in OBS by the project owner. Other OBS SDK builds still require runtime verification.
+
+**Create an import-ready model with AI:** copy the [ready-to-use AI prompt](AI-PROMPT.md) into ChatGPT, Claude or another assistant along with your character reference.
 
 ## Features
 

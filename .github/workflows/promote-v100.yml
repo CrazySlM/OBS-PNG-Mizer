@@ -1,0 +1,47 @@
+name: Confirm owner-tested v1.0.0 release
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/RELEASE-1.0.0.md'
+permissions:
+  contents: read
+jobs:
+  promote-v100:
+    if: github.repository == 'CrazySlM/OBS-PNG-Mizer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Promote only the already-tested release (no binary changes)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json, os, subprocess
+          repo = os.environ["GITHUB_REPOSITORY"]
+          def api(path):
+              return json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/{path}"], text=True))
+          release = api("releases/tags/v1.0.0")
+          ref = api("git/ref/tags/v1.0.0")
+          assert ref["object"]["type"] == "commit" and ref["object"]["sha"] == "4d590dc79aa8a0273f571608ef87ebf851c56c51"
+          assert release["id"] == 495957910 and release["tag_name"] == "v1.0.0" and not release["draft"]
+          matching = [a for a in release["assets"] if a["id"] == 933847814]
+          assert len(matching) == 1
+          asset = matching[0]
+          assert asset["name"] == "OBS-PNG-Mizer-v1.0.0-obs-33.0.3-windows-x64.zip"
+          assert asset["state"] == "uploaded" and asset["size"] == 362658
+          assert asset["digest"] == "sha256:505fbcc7c97eaad447287e1b1d4b8be0620908f05abec040ad6cd2c2686d4215"
+          if release["prerelease"]:
+              subprocess.check_call(["gh", "release", "edit", "v1.0.0", "--repo", repo, "--prerelease=false", "--latest", "--notes-file", "docs/RELEASE-1.0.0.md"])
+          after = api("releases/tags/v1.0.0")
+          assert not after["prerelease"] and not after["draft"]
+          assert after["id"] == release["id"]
+          assert [(a["id"], a["digest"]) for a in after["assets"]] == [(a["id"], a["digest"]) for a in release["assets"]]
+          assert api("releases/latest")["id"] == release["id"]
+          print("Published stable v1.0.0; original release and asset preserved.")
+          PY
