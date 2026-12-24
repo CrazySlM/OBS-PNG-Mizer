@@ -1,7 +1,7 @@
 # Installing the Windows x64 test build
 
 1. Close OBS Studio.
-2. Download OBS-PNG-Mizer-v0.9.0-windows-x64.zip from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases). If using the Actions artifact instead, extract the inner ZIP first. Extract the release ZIP.
+2. Download OBS-PNG-Mizer-v0.10.0-windows-x64.zip from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases). If using the Actions artifact instead, extract the inner ZIP first. Extract the release ZIP.
 3. Copy its obs-plugins and data folders into the OBS installation root (usually C:\Program Files\obs-studio). Merge the folders; administrator permission may be required.
 4. Start OBS 33.0.3, add an OBS-PNG-Mizer source, then open Tools → OBS-PNG-Mizer.
 5. Choose an OBS audio source, add a base PNG for silence, create thresholds and assign a PNG to each. Add idle images and configure timers. Open Voice and motion to enable effects.
@@ -32,3 +32,7 @@ Close OBS before updating. For rollback, export models or copy the plugin config
 
 ## Test 0.9.0
 Back up models (schema 6). General settings are in Model. Import GIF for base and idle, reorder frames and edit durations, export/import. Name idle, open quick actions, trigger it at another voice level and verify interruption on level change. Test mixed timers, both hideable dock sections, restart and sway.
+
+## Test 0.10.0
+
+Set the global default audio source in Model. Create/import a model; confirm the default is populated. Change its individual source or PNG/idle/motion; confirm the live source does not change until Save. Test discarding edits, front/back layers, multiple visible layers, toggle/hold hotkeys, and package round-trip.

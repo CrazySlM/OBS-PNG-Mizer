@@ -56,6 +56,7 @@ void Engine::refreshProfile(){
 }
 void Engine::applyRequest(Request request){
     if(current.model.id!=request.model.id)selection.clear();
+    layerPlayer.bind(current.model,request.model);
     current=std::move(request);selection.validate(current.model);refreshProfile();
 }
 void Engine::triggerEmotion(const std::string &modelId,const std::string &id){
@@ -69,6 +70,20 @@ void Engine::holdSubmodel(const std::string &modelId,const std::string &id,bool 
     if(current.model.id!=modelId||requested.model.id!=modelId)return;
     if(std::none_of(current.model.submodels.begin(),current.model.submodels.end(),[&](const auto &s){return s.id==id;}))return;
     auto previous=selection.active();selection.hold(id,pressed);if(previous!=selection.active())refreshProfile();
+}
+void Engine::toggleLayer(const std::string &modelId,const std::string &id){
+    std::lock_guard guard(mutex);
+    if(current.model.id==modelId&&requested.model.id==modelId)layerPlayer.toggle(current.model,id);
+}
+void Engine::holdLayer(const std::string &modelId,const std::string &id,bool pressed){
+    std::lock_guard guard(mutex);
+    if(current.model.id==modelId&&(!pressed||requested.model.id==modelId))layerPlayer.hold(current.model,id,pressed);
+}
+std::set<std::string> Engine::activeLayers(){
+    std::lock_guard guard(mutex);std::set<std::string> ids;
+    if(current.model.id==requested.model.id)
+        for(const auto &item:layerPlayer.visible())ids.insert(current.model.layers[item.index].id);
+    return ids;
 }
 void Engine::clearEmotion(){std::lock_guard guard(mutex);selection.clear();refreshProfile();}
 void Engine::triggerIdle(const std::string &modelId,const std::string &emotionId,int db,size_t index,const std::string &name){
@@ -162,7 +177,7 @@ void Engine::tick(float seconds){
             const uint64_t stamp=lastAudio.load(std::memory_order_acquire);
             const uint64_t now=os_gettime_ns();
             const float db=stamp&&now>=stamp&&now-stamp<250000000ULL?peak.load():-60;
-            frame=state.step(profile,db,elapsed);frame.emotionId=selection.active();elapsed=0;
+            frame=state.step(profile,db,elapsed);frame.emotionId=selection.active();layerPlayer.step(current.model,elapsed);elapsed=0;
         }
     }else elapsed=0;
 }
@@ -170,7 +185,7 @@ void Engine::render(gs_effect_t *effect){
     std::lock_guard guard(mutex);
     auto it=textures.find(frame.image);
     if(it==textures.end())it=textures.find(profile.levels.front().image);
-    if(it==textures.end()||!it->second.gpu||!effect)return;
+    if(!effect||(it==textures.end()&&layerPlayer.visible().empty()))return;
     // PNG с premultiplied alpha: та же схема смешивания, что у штатного источника изображений OBS.
     const bool srgb=gs_framebuffer_srgb_enabled();
     gs_enable_framebuffer_srgb(true);gs_blend_state_push();gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);
@@ -179,9 +194,28 @@ void Engine::render(gs_effect_t *effect){
     gs_matrix_translate3f(float(w/2+frame.dx),float(h+frame.dy),0);
     if(frame.angle!=0)gs_matrix_rotaa4f(0,0,1,float(frame.angle*3.141592653589793/180));
     gs_matrix_scale3f(float(frame.scale),float(frame.scale),1);
-    gs_matrix_translate3f(-w/2,-h,0);
-    gs_effect_set_texture_srgb(gs_effect_get_param_by_name(effect,"image"),it->second.gpu);
-    gs_draw_sprite(it->second.gpu,0,uint32_t(current.model.width),uint32_t(current.model.height));
+    auto draw=[&](const Texture &t){
+        if(!t.gpu)return;
+        gs_effect_set_texture_srgb(gs_effect_get_param_by_name(effect,"image"),t.gpu);
+        gs_draw_sprite(t.gpu,0,uint32_t(w),uint32_t(h));
+    };
+    // Матрица дыхания/дрожания вычисляется один раз. Слои добавляют только свои смещения.
+    auto layers=[&](bool behind){
+        for(const auto &item:layerPlayer.visible()){
+            const auto &l=current.model.layers[item.index];if(l.behind!=behind)continue;
+            const auto t=textures.find(item.image);if(t==textures.end())continue;
+            gs_matrix_push();
+            gs_matrix_translate3f(float(l.x),float(l.y),0);
+            if(l.angle!=0)gs_matrix_rotaa4f(0,0,1,float(l.angle*3.141592653589793/180));
+            if(l.scale!=1)gs_matrix_scale3f(float(l.scale),float(l.scale),1);
+            gs_matrix_translate3f(-w/2,-h,0);draw(t->second);gs_matrix_pop();
+        }
+    };
+    layers(true);
+    if(it!=textures.end()){
+        gs_matrix_push();gs_matrix_translate3f(-w/2,-h,0);draw(it->second);gs_matrix_pop();
+    }
+    layers(false);
     gs_matrix_pop();gs_blend_state_pop();gs_enable_framebuffer_srgb(srgb);
 }
 std::string Engine::activeEmotion(){
@@ -192,6 +226,11 @@ Engine::Preview Engine::preview(){
     std::lock_guard guard(mutex);
     auto it=textures.find(frame.image);
     if(it==textures.end())it=textures.find(profile.levels.front().image);
-    return {it==textures.end()?QImage{}:it->second.preview,frame,textures.size(),worker.valid()||uploading||started!=revision,current.model.width,current.model.height};
+    Preview result{it==textures.end()?QImage{}:it->second.preview,frame,textures.size(),worker.valid()||uploading||started!=revision,current.model.width,current.model.height,{}};
+    for(const auto &item:layerPlayer.visible()){
+        const auto t=textures.find(item.image);if(t==textures.end())continue;
+        const auto &l=current.model.layers[item.index];result.layers.push_back({t->second.preview,l.x,l.y,l.scale,l.angle,l.behind});
+    }
+    return result;
 }
 }

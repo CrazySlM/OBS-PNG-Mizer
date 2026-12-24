@@ -15,6 +15,7 @@ Hotkeys::~Hotkeys(){
 void Hotkeys::pressed(void *p,obs_hotkey_id,obs_hotkey_t*,bool pressed){
     auto &b=*static_cast<Binding*>(p);
     // Вызов возможен из потока горячих клавиш. GUI здесь не трогаем.
+    if(b.layer){if(b.hold)b.engine->holdLayer(b.modelId,b.emotionId,pressed);else if(pressed)b.engine->toggleLayer(b.modelId,b.emotionId);return;}
     if(b.hold)b.engine->holdSubmodel(b.modelId,b.emotionId,pressed);
     else if(pressed){if(b.emotionId.empty())b.engine->clearEmotion();else b.engine->triggerEmotion(b.modelId,b.emotionId);}
 }
@@ -32,9 +33,9 @@ void Hotkeys::frontendEvent(enum obs_frontend_event event,void *p){
     if(event==OBS_FRONTEND_EVENT_PROFILE_CHANGED)
         for(auto &[_,b]:static_cast<Hotkeys*>(p)->bindings)load(*b);
 }
-void Hotkeys::add(std::string name,std::string desc,std::string modelId,std::string emotionId,bool hold){
+void Hotkeys::add(std::string name,std::string desc,std::string modelId,std::string emotionId,bool hold,bool layer){
     auto b=std::make_unique<Binding>();
-    b->hold=hold;b->engine=&engine;b->modelId=std::move(modelId);b->emotionId=std::move(emotionId);b->name=name;b->description=std::move(desc);
+    b->hold=hold;b->layer=layer;b->engine=&engine;b->modelId=std::move(modelId);b->emotionId=std::move(emotionId);b->name=name;b->description=std::move(desc);
     b->key=obs_hotkey_register_frontend(b->name.c_str(),b->description.c_str(),pressed,b.get());
     if(b->key!=OBS_INVALID_HOTKEY_ID)load(*b);
     bindings.emplace(name,std::move(b));
@@ -48,6 +49,14 @@ void Hotkeys::sync(const std::vector<Model>& models){
         desired.insert(name);
         auto it=bindings.find(name);
         if(it==bindings.end())add(name,desc,m.id,e.id,hold);
+        else if(it->second->description!=desc){it->second->description=desc;obs_hotkey_set_description(it->second->key,desc.c_str());}
+    }
+    for(const auto &m:models)for(const auto &l:m.layers)for(bool hold:{false,true}){
+        const auto name="obs_png_mizer.layer."+m.id+"."+l.id+(hold?".hold":"");
+        const auto desc="PNG-Mizer: "+m.name+" / "+T("Слой: ","Layer: ").toStdString()+l.name+(hold?T(" (удержание)"," (hold)").toStdString():T(" (переключение)"," (toggle)").toStdString());
+        desired.insert(name);
+        auto it=bindings.find(name);
+        if(it==bindings.end())add(name,desc,m.id,l.id,hold,true);
         else if(it->second->description!=desc){it->second->description=desc;obs_hotkey_set_description(it->second->key,desc.c_str());}
     }
     for(auto it=bindings.begin();it!=bindings.end();){

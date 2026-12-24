@@ -62,10 +62,18 @@ struct Submodel : VoiceProfile {
     // Миграция прежней статической эмоции; новые PNG имеют приоритет.
     std::string defaultImage;
 };
+// Слой использует тот же холст и общую матрицу движения, что и аватар.
+struct Layer {
+    std::string id,name,image;
+    Animation animation;
+    double x=0,y=0,scale=1,angle=0;
+    bool behind=false,enabled=false;
+};
 struct Model : VoiceProfile {
     std::string id, name, audioUuid;
     int width=512, height=512;
     std::vector<Submodel> submodels;
+    std::vector<Layer> layers;
 };
 // Строим эффективный профиль только при смене состояния/редактировании, не на каждом кадре.
 VoiceProfile resolveProfile(const Model &m,const std::string &id);
@@ -90,6 +98,23 @@ struct Frame {
     size_t level = 0;
 };
 
+// Курсор кадра: только переход между кадрами, без повторного поиска/декодирования.
+struct Playback {size_t index=0;double passed=0;void reset(){index=0;passed=0;}
+    const std::string &advance(const Animation &clip,const std::string &fallback,double dt,bool loop);};
+// Каждая видимая накладка имеет свой курсор; скрытые не обновляются.
+class LayerPlayer {
+public:
+    struct Item {size_t index; Playback playback; std::string image;};
+    void bind(const Model &old,const Model &model);
+    void toggle(const Model &m,const std::string &id);
+    void hold(const Model &m,const std::string &id,bool pressed);
+    void step(const Model &m,double dt);
+    const std::vector<Item>& visible() const{return items;}
+private:
+    std::vector<std::string> selected,held;
+    std::vector<Item> items;
+    void rebuild(const Model &m);
+};
 // Независимый от OBS автомат состояний. Время задаётся извне для тестов.
 class State {
 public:
@@ -104,9 +129,6 @@ private:
     std::mt19937 rng;
     struct TimedIdle {size_t index;double left;};
     std::vector<TimedIdle> timers;
-    // Курсор кадра: только переход между кадрами, без повторного поиска/декодирования.
-    struct Playback {size_t index=0;double passed=0;void reset(){index=0;passed=0;}
-        const std::string &advance(const Animation &clip,const std::string &fallback,double dt,bool loop);};
     Playback basePlayback,idlePlayback;
     void startIdle(const VoiceProfile &m,size_t level,size_t index,bool manual);
     void finishIdle(const VoiceProfile &m);

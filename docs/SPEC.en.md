@@ -35,3 +35,10 @@ Wheel scrolling does not change numeric fields or closed combo boxes. Exact thre
 - Model tab for general settings; quick actions dock with hideable emotion and named idle sections. Manual idle plays once, interrupts on voice marker change.
 - GIF and PNG frame editor, base loops and idle plays once; predecode and VRAM.
 - Shared random timer plus per-idle independent timer. Voice-driven breathing/shake defaults for new models, optional sway.
+
+## v0.10.0 addendum
+
+- Explicit model draft Save, discard or cancel on closing, switching and exporting. The preview reflects committed settings.
+- Global default audio source for new/imported models; individual model source retained.
+- Model-wide PNG/GIF/frame-sequence accessory layers with position, scale, angle, front/back ordering and shared motion; independent toggle/hold hotkeys and hideable dock block. Schema 7 packages.
+- Idle deletion at card bottom with confirmation.

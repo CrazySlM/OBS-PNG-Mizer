@@ -16,13 +16,13 @@ private:
     struct Binding {
         Engine *engine=nullptr;
         std::string modelId, emotionId, name, description;
-        bool hold=false;
+        bool hold=false,layer=false;
         obs_hotkey_id key=OBS_INVALID_HOTKEY_ID;
     };
     static void pressed(void*,obs_hotkey_id,obs_hotkey_t*,bool);
     static void frontendEvent(enum obs_frontend_event,void*);
     static void load(Binding&);
-    void add(std::string name, std::string desc,std::string modelId,std::string emotionId,bool hold=false);
+    void add(std::string name, std::string desc,std::string modelId,std::string emotionId,bool hold=false,bool layer=false);
     Engine &engine;
     std::map<std::string,std::unique_ptr<Binding>> bindings;
 };

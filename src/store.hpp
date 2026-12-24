@@ -12,6 +12,9 @@ public:
     QString imagePath(const Model &m, const std::string &image) const;
     std::vector<Model> loadAll() const;
     bool save(const Model &m) const;
+    bool equivalent(const Model &a,const Model &b) const;
+    std::string defaultAudio() const;
+    bool saveDefaultAudio(const std::string &uuid) const;
     bool saveActive(const std::string &id) const;
     std::string active() const;
     QString language() const;

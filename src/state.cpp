@@ -69,6 +69,7 @@ std::vector<std::string> imageFiles(const Model &m){
     auto clip=[&](const Animation &a){for(const auto &f:a)add(f.image);};
     auto scan=[&](const VoiceProfile &p){for(const auto &l:p.levels){add(l.image);clip(l.animation);for(const auto &i:l.idle){add(i.image);clip(i.animation);}}};
     scan(m);for(const auto &s:m.submodels){scan(s);add(s.defaultImage);}
+    for(const auto &l:m.layers){add(l.image);clip(l.animation);}
     std::sort(result.begin(),result.end());result.erase(std::unique(result.begin(),result.end()),result.end());return result;
 }
 void Selection::toggle(const std::string &id){selected=active()==id?std::string{}:id;held.clear();}
@@ -92,7 +93,7 @@ bool State::roll(int chance){
 double animationDuration(const Animation &clip){
     double total=0;for(const auto &f:clip)total+=f.seconds;return total;
 }
-const std::string &State::Playback::advance(const Animation &clip,const std::string &fallback,double dt,bool loop){
+const std::string &Playback::advance(const Animation &clip,const std::string &fallback,double dt,bool loop){
     if(clip.empty())return fallback;
     if(index>=clip.size())reset();
     passed+=dt;
@@ -101,6 +102,47 @@ const std::string &State::Playback::advance(const Animation &clip,const std::str
         passed-=clip[index].seconds;index=(index+1)%clip.size();
     }
     return clip[index].image;
+}
+namespace {
+bool has(const std::vector<std::string> &v,const std::string &id){return std::find(v.begin(),v.end(),id)!=v.end();}
+void removeId(std::vector<std::string> &v,const std::string &id){v.erase(std::remove(v.begin(),v.end(),id),v.end());}
+}
+void LayerPlayer::bind(const Model &old,const Model &m){
+    if(old.id!=m.id){selected.clear();held.clear();}
+    // Изменённое значение по умолчанию применяем при сохранении; прочие переключения оставляем.
+    for(const auto &l:m.layers){
+        auto it=old.id==m.id?std::find_if(old.layers.begin(),old.layers.end(),[&](const auto &x){return x.id==l.id;}):old.layers.end();
+        if(it==old.layers.end()||it->enabled!=l.enabled){
+            removeId(selected,l.id);if(l.enabled)selected.push_back(l.id);
+        }
+    }
+    auto missing=[&](const std::string &id){return std::none_of(m.layers.begin(),m.layers.end(),[&](const auto &l){return l.id==id;});};
+    selected.erase(std::remove_if(selected.begin(),selected.end(),missing),selected.end());
+    held.erase(std::remove_if(held.begin(),held.end(),missing),held.end());
+    items.clear();rebuild(m);
+}
+void LayerPlayer::rebuild(const Model &m){
+    std::vector<Item> next;
+    for(size_t i=0;i<m.layers.size();++i){
+        const auto &l=m.layers[i];if(!has(selected,l.id)&&!has(held,l.id))continue;
+        auto it=std::find_if(items.begin(),items.end(),[i](const auto &x){return x.index==i;});
+        if(it!=items.end())next.push_back(std::move(*it));
+        else {Item item{i,{}, {}};item.image=item.playback.advance(l.animation,l.image,0,true);next.push_back(std::move(item));}
+    }
+    items=std::move(next);
+}
+void LayerPlayer::toggle(const Model &m,const std::string &id){
+    if(std::none_of(m.layers.begin(),m.layers.end(),[&](const auto &l){return l.id==id;}))return;
+    if(has(selected,id))removeId(selected,id);else selected.push_back(id);
+    rebuild(m);
+}
+void LayerPlayer::hold(const Model &m,const std::string &id,bool pressed){
+    if(std::none_of(m.layers.begin(),m.layers.end(),[&](const auto &l){return l.id==id;}))return;
+    if(pressed){if(has(held,id))return;held.push_back(id);}else removeId(held,id);
+    rebuild(m);
+}
+void LayerPlayer::step(const Model &m,double dt){
+    for(auto &item:items){const auto &l=m.layers[item.index];if(!l.animation.empty())item.image=item.playback.advance(l.animation,l.image,dt,true);}
 }
 void State::enter(const VoiceProfile &m,size_t level){
     active=level;idleIndex=-1;idleLeft=0;manual=false;lowerFor=0;

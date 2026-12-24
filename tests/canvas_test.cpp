@@ -45,8 +45,15 @@ int main(int argc,char **argv){
     mizer::Submodel rage;rage.id="rage";rage.name="Rage";rage.overrides=mizer::Shake|mizer::Smooth;rage.smooth=0;rage.effects.shake=true;
     rage.levels={{-60,model.levels.front().image,{}}};mizer::syncMarkers(model,rage);model.submodels.push_back(rage);
     assert(store.save(model));
+    mizer::Layer layer;layer.id="layer";layer.name="Hat";layer.image=anim.front().image;layer.animation=anim;layer.x=12;layer.y=-14;layer.scale=.8;layer.angle=5;layer.behind=true;layer.enabled=true;
+    model.layers.push_back(layer);model.audioUuid="individual";assert(store.save(model));
+    auto draft=model;draft.name="Unsaved";draft.layers.clear();assert(!store.equivalent(model,draft));assert(store.equivalent(model,model));
+    assert(store.saveDefaultAudio("local-mic"));assert(store.defaultAudio()=="local-mic");assert(store.create("New").audioUuid=="local-mic");
+    const auto committed=store.loadAll();assert(committed.size()==1&&committed[0].name==model.name&&committed[0].audioUuid=="individual"&&committed[0].layers.size()==1);
     const auto package=tmp.path()+"/test.pngmizer";assert(store.exportModel(model,package));
     mizer::Model imported;assert(store.importModel(package,imported));
+    assert(imported.audioUuid=="local-mic"&&imported.layers.size()==1);
+    const auto &restored=imported.layers.front();assert(restored.id=="layer"&&restored.name=="Hat"&&restored.animation.size()==2&&restored.x==12&&restored.y==-14&&restored.scale==.8&&restored.angle==5&&restored.behind&&restored.enabled);
     assert(imported.id!=model.id&&imported.width==1024&&imported.submodels.size()==1);
     assert(imported.levels[0].groupMin==9&&imported.levels[0].groupMax==15);
     assert(imported.levels[0].idle[0].chance==25);
@@ -71,7 +78,7 @@ int main(int argc,char **argv){
     QFile previous(store.directory(v4)+"/model.json");assert(previous.open(QIODevice::WriteOnly|QIODevice::Truncate));
     previous.write(R"({"schema":4,"levels":[{"db":-60,"randomIdle":false,"idle":[{"image":"old.png"}]},{"db":-30,"randomIdle":true,"idle":[{"image":"other.png"}]}],"smooth":0.5,"effects":{"breath":true},"submodels":[{"id":"v4","name":"V4","inheritVoice":false,"smooth":0,"release":0.4,"inheritBreath":true,"inheritShake":false,"effects":{"shake":false}}]})");previous.close();
     found=false;for(const auto &m:store.loadAll())if(m.id==v4.id){
-        found=true;const auto &sub=m.submodels.front();
+        found=true;assert(m.layers.empty());const auto &sub=m.submodels.front();
         assert(sub.overrides==(mizer::VoiceMask|mizer::ShakeMask));
         assert(m.levels[0].idle[0].independent&&!m.levels[1].idle[0].independent);
         const auto resolved=mizer::resolveProfile(m,"v4");

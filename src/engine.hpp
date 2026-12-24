@@ -13,13 +13,17 @@
 namespace mizer {
 class Engine {
 public:
-    struct Preview { QImage image; Frame frame; size_t textures=0; bool loading=false; int width=512,height=512; };
+    struct PreviewLayer { QImage image; double x,y,scale,angle; bool behind; };
+    struct Preview { QImage image; Frame frame; size_t textures=0; bool loading=false; int width=512,height=512; std::vector<PreviewLayer> layers; };
     Engine();
     ~Engine();
     void setModel(Model model, QString imagesDir);
     void triggerEmotion(const std::string &modelId,const std::string &emotionId);
     void holdSubmodel(const std::string &modelId,const std::string &id,bool pressed);
     void clearEmotion();
+    void toggleLayer(const std::string &modelId,const std::string &id);
+    void holdLayer(const std::string &modelId,const std::string &id,bool pressed);
+    std::set<std::string> activeLayers();
     void triggerIdle(const std::string &modelId,const std::string &emotionId,int db,size_t index,const std::string &name);
     void reconnectAudio(); // GUI thread
     void tick(float seconds);
@@ -49,6 +53,7 @@ private:
     void refreshProfile();
     void applyRequest(Request request);
     Selection selection;
+    LayerPlayer layerPlayer;
     VoiceProfile profile;
     State state;
     Frame frame;

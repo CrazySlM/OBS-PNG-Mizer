@@ -4,7 +4,7 @@
 
 A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. No browser source, separate application or network service is required.
 
-**Target:** OBS Studio 33.0.3, Windows 10/11 x64. Version 0.9.0 is a test release; a successful build is not a guarantee of runtime compatibility. Version 0.5.0 was confirmed to launch by the project owner.
+**Target:** OBS Studio 33.0.3, Windows 10/11 x64. Version 0.10.0 is a test release; a successful build is not a guarantee of runtime compatibility. Version 0.5.0 was confirmed to launch by the project owner.
 
 ## Features
 
@@ -46,6 +46,13 @@ GPL-2.0-or-later. See [LICENSE](LICENSE). The project may be used, modified and 
 ## Support development
 
 [Boosty](https://boosty.to/crazyb0t) · [DonatePay](https://new.donatepay.ru/@CrazySim) · [DonationAlerts](https://www.donationalerts.com/r/crazysim). Entire plugin remains free under GPL. See [AUTHORS.md](AUTHORS.md).
+
+### New in 0.10.0
+
+- Model edits stay in a draft until Save is pressed. The live preview displays the saved model. Closing, switching or exporting asks whether to save or discard changes.
+- The Model tab provides a global default audio source for new/imported models. Existing models retain their own audio source.
+- Layers support PNG, GIF and frame sequences, position, scale, rotation, behind/front ordering, and initial visibility. They share the avatar's motion across all emotions and can be toggled simultaneously in the dock or using OBS toggle/hold hotkeys.
+- Idle deletion is moved to the bottom and requires confirmation. Schema 7 packages include layers; schemas 4–6 remain importable. Older versions cannot import new packages.
 
 ### New in 0.9.0
 - Model tab for language, model management, canvas, audio and packages.

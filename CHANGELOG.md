@@ -1,5 +1,11 @@
 # Changelog / История изменений
 
+## 0.10.0
+- Explicit draft Save and safe discard/cancel. / Явное сохранение черновика.
+- Global default audio for creation/import; model-specific overrides. / Источник звука по умолчанию при создании и импорте.
+- Independent animated accessory layers, shared motion, toggle/hold hotkeys and dock block. / Слои с общим движением, переключение/удержание и док.
+- Safe IDLE removal and schema 7 export/import. / Безопасное удаление IDLE и схема 7.
+
 ## 0.9.0
 - GIF import as timed cached PNGs, PNG frame editor for base and idle. / Импорт GIF как PNG-кадров и редактор последовательностей.
 - Named manual IDLE buttons with independent hideable emotion/IDLE sections. / Именованные ручные IDLE, отдельно скрываемые блоки дока.

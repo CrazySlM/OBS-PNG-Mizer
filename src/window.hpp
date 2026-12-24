@@ -53,13 +53,17 @@ public:
 protected:
     void showEvent(QShowEvent*)override;
     void hideEvent(QHideEvent*)override;
+    void closeEvent(QCloseEvent*)override;
 private:
     Engine &engine;
     Store store;
     Hotkeys hotkeys;
     std::vector<Model> models;
+    Model draft;
+    bool dirty=false;
+    QPushButton *saveButton;
     int index=0, mark=0, editSub=-1;
-    QComboBox *modelBox,*audioBox,*editBox;
+    QComboBox *modelBox,*audioBox,*defaultAudioBox,*editBox;
     QSpinBox *canvasWidth,*canvasHeight,*thresholdBox;
     QPushButton *applyThreshold,*resetMarkers;
     MeterWidget *meter;
@@ -69,17 +73,20 @@ private:
     QTabWidget *pages;
     QVBoxLayout *emotionLayout;
     QWidget *emotionPanel=nullptr;
+    QVBoxLayout *layerLayout;
+    QWidget *layerPanel=nullptr;
     std::map<std::string,QPushButton*> emotionButtons;
     QPointer<QWidget> quickDock;
-    QVBoxLayout *quickLayout=nullptr,*quickIdleLayout=nullptr;
+    QVBoxLayout *quickLayout=nullptr,*quickIdleLayout=nullptr,*quickLayerLayout=nullptr;
     std::string quickModelId,quickEmotionId;
     std::vector<std::tuple<int,size_t,std::string>> quickIdleSignature;
-    std::map<std::string,QPushButton*> quickButtons;
+    std::map<std::string,QPushButton*> quickButtons,quickLayerButtons;
     QWidget *editor=nullptr;
     QTabWidget *editorTabs=nullptr;
     QVBoxLayout *editorLayout;
     QTimer uiTimer,reconnectTimer;
-    Model &model(){return models[size_t(index)];}
+    Model &model(){return draft;}
+    const Model &savedModel()const{return models[size_t(index)];}
     Submodel *sub(){return editSub<0?nullptr:&model().submodels[size_t(editSub)];}
     VoiceProfile &profile(){return sub()?static_cast<VoiceProfile&>(*sub()):static_cast<VoiceProfile&>(model());}
     Level &level(){return profile().levels[size_t(mark)];}
@@ -100,7 +107,12 @@ private:
     void refreshCanvas();
     void applyCanvas();
     void canvasFromPng();
-    void save();
+    void markDirty();
+    bool commitDraft();
+    bool resolveDirty();
+    void loadDraft();
+    void refreshLayers();
+    void addLayer(bool sequence);
     void activate(int);
     void addModel();
     void renameModel();

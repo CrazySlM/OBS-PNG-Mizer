@@ -107,5 +107,16 @@ int main(){
     assert(r.step(mix,-10,.11).image=="talk2");
     auto rotated=r.step(mix,-10,.11);assert(rotated.image=="talk1"&&rotated.angle!=0);
     auto files=imageFiles(mix);assert(std::find(files.begin(),files.end(),"f3")!=files.end());
+    Model layered;layered.id="model";Layer hat;hat.id="hat";hat.image="hat1.png";hat.animation={{"hat1.png",.1},{"hat2.png",.1}};hat.enabled=true;
+    Layer glasses;glasses.id="glasses";glasses.image="glasses.png";glasses.behind=true;
+    layered.layers={hat,glasses};LayerPlayer player;player.bind(Model{},layered);
+    assert(player.visible().size()==1&&player.visible()[0].image=="hat1.png");
+    player.step(layered,.11);assert(player.visible()[0].image=="hat2.png");
+    player.hold(layered,"glasses",true);assert(player.visible().size()==2&&player.visible()[0].image=="hat2.png");
+    player.toggle(layered,"glasses");player.hold(layered,"glasses",false);assert(player.visible().size()==2);
+    player.toggle(layered,"hat");assert(player.visible().size()==1&&player.visible()[0].index==1);
+    player.bind(layered,layered);assert(player.visible().size()==1&&player.visible()[0].index==1);
+    Model next=layered;next.id="another";player.bind(layered,next);assert(player.visible().size()==1&&player.visible()[0].index==0);
+    auto layerFiles=imageFiles(layered);assert(std::find(layerFiles.begin(),layerFiles.end(),"hat2.png")!=layerFiles.end());
     std::cout<<"state tests passed\n";
 }

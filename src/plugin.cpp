@@ -38,7 +38,7 @@ bool obs_module_load(){
     info.get_name=name;info.create=create;info.destroy=destroy;info.show=show;info.hide=hide;
     info.get_width=width;info.get_height=height;info.video_render=render;
     obs_register_source(&info);obs_add_tick_callback(tick,engine.get());
-    blog(LOG_INFO,"[OBS-PNG-Mizer] 0.9.0 loaded");
+    blog(LOG_INFO,"[OBS-PNG-Mizer] 0.10.0 loaded");
     return true;
 }
 void obs_module_post_load(){
