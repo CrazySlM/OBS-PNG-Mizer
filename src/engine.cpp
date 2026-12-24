@@ -71,6 +71,15 @@ void Engine::holdSubmodel(const std::string &modelId,const std::string &id,bool 
     auto previous=selection.active();selection.hold(id,pressed);if(previous!=selection.active())refreshProfile();
 }
 void Engine::clearEmotion(){std::lock_guard guard(mutex);selection.clear();refreshProfile();}
+void Engine::triggerIdle(const std::string &modelId,const std::string &emotionId,int db,size_t index,const std::string &name){
+    std::lock_guard guard(mutex);
+    if(current.model.id!=modelId||requested.model.id!=modelId||selection.active()!=emotionId)return;
+    const auto it=std::find_if(profile.levels.begin(),profile.levels.end(),[db](const Level &l){return l.db==db;});
+    if(it==profile.levels.end()||index>=it->idle.size()||it->idle[index].name!=name)return;
+    if(state.triggerIdle(profile,size_t(it-profile.levels.begin()),index)){
+        frame=state.step(profile,frame.db,0);frame.emotionId=selection.active();
+    }
+}
 void Engine::setModel(Model model, QString dir){
     {
         std::lock_guard guard(mutex);
@@ -112,7 +121,7 @@ void Engine::processLoad(){
     }
     if(uploading&&uploading->request.revision!=revision){clearTextures(staging);uploading.reset();}
     if(uploading){
-        // Ограничиваем загрузку четырьмя текстурами и ориентиром 4 МиБ за кадр; старый набор остаётся до полной замены.
+        // Ограничиваем загрузку четырьмя текстурами и ориентиром 4 MiB за кадр; старый набор остаётся до полной замены.
         size_t bytesUploaded=0;
         for(int n=0;n<4&&!uploading->images.empty()&&(n==0||bytesUploaded<4*1024*1024);++n){
             auto it=uploading->images.begin();const auto &img=it->second;
@@ -168,6 +177,7 @@ void Engine::render(gs_effect_t *effect){
     gs_matrix_push();
     const float w=float(current.model.width),h=float(current.model.height);
     gs_matrix_translate3f(float(w/2+frame.dx),float(h+frame.dy),0);
+    if(frame.angle!=0)gs_matrix_rotaa4f(0,0,1,float(frame.angle*3.141592653589793/180));
     gs_matrix_scale3f(float(frame.scale),float(frame.scale),1);
     gs_matrix_translate3f(-w/2,-h,0);
     gs_effect_set_texture_srgb(gs_effect_get_param_by_name(effect,"image"),it->second.gpu);

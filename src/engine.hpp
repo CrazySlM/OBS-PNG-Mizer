@@ -20,6 +20,7 @@ public:
     void triggerEmotion(const std::string &modelId,const std::string &emotionId);
     void holdSubmodel(const std::string &modelId,const std::string &id,bool pressed);
     void clearEmotion();
+    void triggerIdle(const std::string &modelId,const std::string &emotionId,int db,size_t index,const std::string &name);
     void reconnectAudio(); // GUI thread
     void tick(float seconds);
     void render(gs_effect_t *effect);

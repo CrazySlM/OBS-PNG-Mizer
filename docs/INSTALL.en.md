@@ -1,7 +1,7 @@
 # Installing the Windows x64 test build
 
 1. Close OBS Studio.
-2. Download OBS-PNG-Mizer-v0.8.2-windows-x64.zip from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases). If using the Actions artifact instead, extract the inner ZIP first. Extract the release ZIP.
+2. Download OBS-PNG-Mizer-v0.9.0-windows-x64.zip from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases). If using the Actions artifact instead, extract the inner ZIP first. Extract the release ZIP.
 3. Copy its obs-plugins and data folders into the OBS installation root (usually C:\Program Files\obs-studio). Merge the folders; administrator permission may be required.
 4. Start OBS 33.0.3, add an OBS-PNG-Mizer source, then open Tools → OBS-PNG-Mizer.
 5. Choose an OBS audio source, add a base PNG for silence, create thresholds and assign a PNG to each. Add idle images and configure timers. Open Voice and motion to enable effects.
@@ -21,11 +21,14 @@ This is a test build, not a guarantee of compatibility. Test off-stream: transpa
 
 ## Model transfer and migration (0.8)
 
-Export model saves a single .pngmizer file. Import model creates a separate UUID model, and restores PNGs, canvas, emotions, overrides and timers. Choose your audio source and assign OBS hotkeys on the destination PC. Legacy static emotions become submodels with a fallback PNG, keeping their toggle hotkey ID; timed emotion duration is no longer used. Use Clear legacy PNG to restore normal parent fallback. Test switching while talking, overlapping holds, export and import, and immediate help popups. GIF is not included in 0.8.
+Export model saves a single .pngmizer file. Import model creates a separate UUID model, and restores PNGs, canvas, emotions, overrides and timers. Choose your audio source and assign OBS hotkeys on the destination PC. Legacy static emotions become submodels with a fallback PNG, keeping their toggle hotkey ID; timed emotion duration is no longer used. Use Clear legacy PNG to restore normal parent fallback. Test switching while talking, overlapping holds, export and import, and immediate help popups. GIF and PNG sequences are supported as of 0.9.0.
 
 ## Test 0.8.1
 
 Scroll settings over numeric fields and combo boxes; values should not change. Set an exact threshold, drag a marker across another, and verify its PNG/idle associations. Try 0%, 50%, 100%, shared intervals and random selection. Model transfer must retain these settings.
 
 ## Test 0.8.2
-Close OBS before updating. For rollback, export models or copy the plugin config directory before first launch: this version saves schema 5 JSON. Open the editor via Tools and test maximize/restore via the title bar or system button. Open PNG-Mizer: Emotions via Docks. Test emotion toggling with the editor closed, hotkeys, muted inherited fields and reset, PNG/idle overrides, and importing a previous .pngmizer.
+Close OBS before updating. For rollback, export models or copy the plugin config directory before first launch: this version saves schema 5 JSON. Open the editor via Tools and test maximize/restore via the title bar or system button. Open PNG-Mizer: Quick actions via Docks. Test emotion toggling with the editor closed, hotkeys, muted inherited fields and reset, PNG/idle overrides, and importing a previous .pngmizer.
+
+## Test 0.9.0
+Back up models (schema 6). General settings are in Model. Import GIF for base and idle, reorder frames and edit durations, export/import. Name idle, open quick actions, trigger it at another voice level and verify interruption on level change. Test mixed timers, both hideable dock sections, restart and sway.

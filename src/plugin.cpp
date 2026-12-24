@@ -38,7 +38,7 @@ bool obs_module_load(){
     info.get_name=name;info.create=create;info.destroy=destroy;info.show=show;info.hide=hide;
     info.get_width=width;info.get_height=height;info.video_render=render;
     obs_register_source(&info);obs_add_tick_callback(tick,engine.get());
-    blog(LOG_INFO,"[OBS-PNG-Mizer] 0.8.2 loaded");
+    blog(LOG_INFO,"[OBS-PNG-Mizer] 0.9.0 loaded");
     return true;
 }
 void obs_module_post_load(){
@@ -52,9 +52,9 @@ void obs_module_post_load(){
     store.saveLanguage(language);
     window=new mizer::Window(*engine,std::move(store),parent);
     window->setWindowFlags(Qt::Window|Qt::WindowTitleHint|Qt::WindowSystemMenuHint|Qt::WindowMinMaxButtonsHint|Qt::WindowCloseButtonHint);
-    // Редактор — обычное независимое окно, только кнопки эмоций остаются доком OBS.
+    // Редактор — обычное независимое окно, кнопки эмоций и IDLE остаются доком OBS.
     auto *emotionPanel=window->createEmotionDock();
-    dockRegistered=obs_frontend_add_dock_by_id(dockId,mizer::T("PNG-Mizer: Эмоции","PNG-Mizer: Emotions").toUtf8().constData(),emotionPanel);
+    dockRegistered=obs_frontend_add_dock_by_id(dockId,mizer::T("PNG-Mizer: Быстрые действия","PNG-Mizer: Quick actions").toUtf8().constData(),emotionPanel);
     if(!dockRegistered){delete emotionPanel;blog(LOG_WARNING,"[OBS-PNG-Mizer] Emotion dock registration failed");}
     action=static_cast<QAction*>(obs_frontend_add_tools_menu_qaction("OBS-PNG-Mizer"));
     if(action)QObject::connect(action,&QAction::triggered,window.data(),[]{

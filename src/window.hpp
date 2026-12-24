@@ -15,6 +15,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 #include <functional>
+#include <tuple>
 namespace mizer {
 class MeterWidget : public QWidget {
 public:
@@ -70,7 +71,9 @@ private:
     QWidget *emotionPanel=nullptr;
     std::map<std::string,QPushButton*> emotionButtons;
     QPointer<QWidget> quickDock;
-    QVBoxLayout *quickLayout=nullptr;
+    QVBoxLayout *quickLayout=nullptr,*quickIdleLayout=nullptr;
+    std::string quickModelId,quickEmotionId;
+    std::vector<std::tuple<int,size_t,std::string>> quickIdleSignature;
     std::map<std::string,QPushButton*> quickButtons;
     QWidget *editor=nullptr;
     QTabWidget *editorTabs=nullptr;
@@ -89,6 +92,7 @@ private:
     void refreshEditor();
     void refreshEmotions();
     void refreshEmotionDock();
+    void refreshQuickIdle(bool force=false);
     void ensureOwnIdle();
     void addEmotion();
     void updateActivity();
@@ -106,7 +110,9 @@ private:
     void removeLevel();
     bool moveLevel(int,int);
     void importBase();
-    void addIdle();
+    void addIdle(bool sequence=false);
+    void editBaseAnimation();
+    void editIdleAnimation(size_t index,const Idle &shown);
     void updatePreview();
 };
 }

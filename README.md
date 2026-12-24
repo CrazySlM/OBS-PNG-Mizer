@@ -4,16 +4,16 @@
 
 A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. No browser source, separate application or network service is required.
 
-**Target:** OBS Studio 33.0.3, Windows 10/11 x64. Version 0.8.2 is a test release; a successful build is not a guarantee of runtime compatibility. Version 0.5.0 was confirmed to launch by the project owner.
+**Target:** OBS Studio 33.0.3, Windows 10/11 x64. Version 0.9.0 is a test release; a successful build is not a guarantee of runtime compatibility. Version 0.5.0 was confirmed to launch by the project owner.
 
 ## Features
 
 - Any number of unique voice thresholds between −59 and 0 dB; silence is the permanent −60 dB state. Assign a separate PNG to each state.
-- Independent idle images per voice state, with random min/max intervals, per-item trigger chance and adjustable display duration; an optional shared timer chooses one random idle. Voice state changes interrupt idle images immediately.
+- Idle PNG or animation per voice state, with a shared random timer and optional independent timers per event. Voice state changes interrupt idle images immediately.
 - Multiple models, model-specific thresholds, audio source, effects and canvas dimensions. Automatic saving, duplication and local PNG copies.
 - Independent source width and height (16–4096 pixels each). Fit wide or tall avatars without stretching; bottom-center alignment keeps the character grounded.
 - Optional breathing and shaking: always, while speaking, or scaled by voice volume.
-- Voice-reactive emotions with per-field automatic fallback to the model, plus independent marker sets and idle lists when edited. A maximizable separate editor and optional lightweight emotion-only dock.
+- Voice-reactive emotions with per-field automatic fallback to the model, plus independent marker sets and idle lists when edited. A maximizable separate editor and lightweight quick-actions dock.
 - Export/import a self-contained .pngmizer model package, including all emotions and PNGs.
 - Instant hover help: question marks show a popup immediately and hide it on mouse leave.
 - Dark editor with live preview, hover help (?) and built-in FAQ. Russian and English interface; automatic language selection follows OBS.
@@ -23,11 +23,11 @@ A lightweight native PNGTuber plugin for OBS Studio, designed for streaming game
 
 1. Close OBS and install the Windows x64 build from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases) (Actions as fallback). Follow the [installation guide](docs/INSTALL.en.md).
 2. Add the **OBS-PNG-Mizer** source to a scene.
-3. Open **Tools → OBS-PNG-Mizer**. The optional quick panel is under **Docks → PNG-Mizer: Emotions**.
+3. Open **Tools → OBS-PNG-Mizer**. The optional quick panel is under **Docks → PNG-Mizer: Quick actions**.
 4. Select the OBS microphone/audio source. Select the silence marker and add its base PNG. Double-click the volume scale to add voice thresholds and assign PNGs. Enter exact dB or drag across neighboring markers.
-5. Add idle PNGs, configure their timers, and optionally enable breathing or shaking.
-6. Under **Settings → Source size**, enter width and height or choose **Size from silent PNG**, then **Apply size**. Each model stores its own size.
-7. For English/Russian, choose the language at the top of Settings and restart OBS. Native OBS/OS dialog buttons may follow the host language.
+5. Add idle PNG/GIFs and configure shared or independent timers. Breathing and shake can be disabled.
+6. Under **Model → Source size**, enter width and height or choose **Size from silent PNG**, then **Apply size**. Each model stores its own size.
+7. For English/Russian, choose the language in Model and restart OBS. Native OBS/OS dialog buttons may follow the host language.
 
 ## Source size and performance
 
@@ -46,3 +46,10 @@ GPL-2.0-or-later. See [LICENSE](LICENSE). The project may be used, modified and 
 ## Support development
 
 [Boosty](https://boosty.to/crazyb0t) · [DonatePay](https://new.donatepay.ru/@CrazySim) · [DonationAlerts](https://www.donationalerts.com/r/crazysim). Entire plugin remains free under GPL. See [AUTHORS.md](AUTHORS.md).
+
+### New in 0.9.0
+- Model tab for language, model management, canvas, audio and packages.
+- Quick actions dock: independently hideable emotions and named idle buttons. Manual idle plays once and stops on voice-level change.
+- GIF import converts to timed PNG frames; PNG frame editor for base and idle. Up to 180 frames, 256 MiB per clip at creation, minimum 40 ms.
+- Shared random timer plus per-idle independent timers; existing timer settings migrate.
+- New models default to voice-driven breathing and shake, optional sway. Existing model values are preserved.

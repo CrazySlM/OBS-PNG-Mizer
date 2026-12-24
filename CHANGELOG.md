@@ -1,5 +1,11 @@
 # Changelog / История изменений
 
+## 0.9.0
+- GIF import as timed cached PNGs, PNG frame editor for base and idle. / Импорт GIF как PNG-кадров и редактор последовательностей.
+- Named manual IDLE buttons with independent hideable emotion/IDLE sections. / Именованные ручные IDLE, отдельно скрываемые блоки дока.
+- Shared random plus per-event independent timers, schema 6 migration. / Общий случайный и отдельные таймеры, миграция schema 6.
+- Separate Model tab; voice-driven motion defaults, optional sway. / Вкладка «Модель», эффекты по голосу по умолчанию, раскачивание.
+
 ## 0.8.2
 - Regular maximizable editor window opened from Tools; separate optional emotion-only dock. / Обычное окно редактора из «Сервис»; отдельный док только для эмоций.
 - Automatic per-field inheritance with muted parent values and explicit reset; markers and idle lists detach on editing. / Автоматическое наследование отдельных параметров, серые родительские значения и сброс; метки и IDLE становятся собственными при изменении.

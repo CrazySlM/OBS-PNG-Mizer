@@ -36,3 +36,6 @@ ScrollSafe ignores QWheelEvent and allows parent propagation. moveMarker reorder
 
 ### v0.8.2
 The editor is a regular Qt::Window with maximize/restore, not an OBS dock. A separate EmotionDock shows current-model emotion buttons; a visible-only 200 ms timer reads the active ID without requesting QImage or enabling audio metering. Schema 5 stores per-field override bits, including zero and false. Schema 4 migrates old group flags to masks. Marker sets and idle lists detach on first edit; resolveProfile stays outside rendering. Schema 4 packages remain readable; schema 5 requires v0.8.2+. Preview and meter repaint only when displayed data changes.
+
+### v0.9.0
+Qt decodes GIF once on import, saving timed PNG frames in schema 6. Engine preloads only PNG; Playback advances a cursor at 30 Hz; sway uses the GPU matrix. Creation limits: 180 frames, 256 MiB decoded images/textures per clip, minimum 40 ms. Named idle and independent flag support mixed scheduling; manual playback validates model/emotion, threshold, index and name. Voice-level changes interrupt idle. MIZERPK1 includes every referenced PNG; schema 4/5 imports, old randomIdle=false becomes per-idle independent=true. Existing motion settings are preserved.

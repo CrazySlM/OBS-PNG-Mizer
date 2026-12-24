@@ -42,20 +42,32 @@ std::string safeImage(const QJsonValue &v){
     static const QRegularExpression reserved("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$");
     return reserved.match(base).hasMatch()?std::string{}:n.toStdString();
 }
+QJsonArray encodeAnimation(const Animation &clip){
+    QJsonArray a;for(const auto &f:clip)a.append(QJsonObject{{"image",qs(f.image)},{"seconds",f.seconds}});return a;
+}
+Animation decodeAnimation(const QJsonValue &value){
+    Animation a;
+    for(auto v:value.toArray()){
+        if(a.size()>=maxAnimationFrames)break;
+        const auto o=v.toObject();auto image=safeImage(o.value("image"));
+        if(!image.empty())a.push_back({std::move(image),bounded(o,"seconds",.12,minFrameSeconds,maxFrameSeconds)});
+    }
+    return a;
+}
 QJsonObject encodeProfile(const VoiceProfile &m){
     QJsonArray levels;
     for(const auto &l:m.levels){
         QJsonArray idle;
-        for(const auto &i:l.idle) idle.append(QJsonObject{{"image",qs(i.image)},{"min",i.minSeconds},{"max",i.maxSeconds},{"duration",i.duration},{"enabled",i.enabled},{"chance",i.chance}});
-        levels.append(QJsonObject{{"db",l.db},{"image",qs(l.image)},{"idle",idle},{"ownIdle",l.ownIdle},{"randomIdle",l.randomIdle},{"groupMin",l.groupMin},{"groupMax",l.groupMax}});
+        for(const auto &i:l.idle) idle.append(QJsonObject{{"image",qs(i.image)},{"min",i.minSeconds},{"max",i.maxSeconds},{"duration",i.duration},{"enabled",i.enabled},{"chance",i.chance},{"name",qs(i.name)},{"independent",i.independent},{"animation",encodeAnimation(i.animation)}});
+        levels.append(QJsonObject{{"db",l.db},{"image",qs(l.image)},{"idle",idle},{"ownIdle",l.ownIdle},{"groupMin",l.groupMin},{"groupMax",l.groupMax},{"animation",encodeAnimation(l.animation)}});
     }
     const auto &e=m.effects;
     return {{"smooth",m.smooth},{"release",m.release},{"hysteresis",m.hysteresis},{"levels",levels},{"effects",QJsonObject{{"breath",e.breath},{"shake",e.shake},
-          {"breathPercent",e.breathPercent},{"breathPeriod",e.breathPeriod},{"shakePixels",e.shakePixels},{"shakeHz",e.shakeHz},{"shakeMode",e.shakeMode},{"breathMode",e.breathMode}}}};
+          {"breathPercent",e.breathPercent},{"breathPeriod",e.breathPeriod},{"shakePixels",e.shakePixels},{"shakeHz",e.shakeHz},{"shakeMode",e.shakeMode},{"breathMode",e.breathMode},{"breathAngle",e.breathAngle}}}};
 }
 QJsonObject encode(const Model &m){
     auto result=encodeProfile(m);
-    result["schema"]=5;result["width"]=m.width;result["height"]=m.height;result["name"]=qs(m.name);result["audioUuid"]=qs(m.audioUuid);
+    result["schema"]=6;result["width"]=m.width;result["height"]=m.height;result["name"]=qs(m.name);result["audioUuid"]=qs(m.audioUuid);
     QJsonArray subs;
     for(const auto &sub:m.submodels){
         auto o=encodeProfile(sub);o["id"]=qs(sub.id);o["name"]=qs(sub.name);o["defaultImage"]=qs(sub.defaultImage);
@@ -64,7 +76,7 @@ QJsonObject encode(const Model &m){
     }
     result["submodels"]=subs;return result;
 }
-void decodeProfile(VoiceProfile &m,const QJsonObject &o){
+void decodeProfile(VoiceProfile &m,const QJsonObject &o,int schema){
     m.smooth=bounded(o,"smooth",.05,0,2);m.release=bounded(o,"release",.15,0,3);m.hysteresis=bounded(o,"hysteresis",2,0,10);
     m.levels.clear();
     QSet<int> used;
@@ -73,14 +85,18 @@ void decodeProfile(VoiceProfile &m,const QJsonObject &o){
         level.db=int(bounded(l,"db",-60,-60,0));
         if(used.contains(level.db)) continue;
         used.insert(level.db); level.image=safeImage(l.value("image"));level.ownIdle=l.value("ownIdle").toBool(false);
-        level.randomIdle=l.value("randomIdle").toBool(false);
+        level.animation=decodeAnimation(l.value("animation"));
+        if(!level.animation.empty())level.image=level.animation.front().image;
         level.groupMin=bounded(l,"groupMin",3,.01,86400);
         level.groupMax=bounded(l,"groupMax",7,level.groupMin,86400);
         for(auto a:l.value("idle").toArray()){
             const auto x=a.toObject(); Idle i; i.image=safeImage(x.value("image"));
             i.minSeconds=bounded(x,"min",3,.01,86400); i.maxSeconds=bounded(x,"max",7,i.minSeconds,86400);
             i.duration=bounded(x,"duration",.12,.01,86400); i.enabled=x.value("enabled").toBool(true);i.chance=int(bounded(x,"chance",100,0,100));
-            level.idle.push_back(i);
+            i.name=x.value("name").toString().trimmed().left(100).toStdString();
+            i.independent=schema>=6?x.value("independent").toBool(false):!l.value("randomIdle").toBool(false);
+            i.animation=decodeAnimation(x.value("animation"));if(!i.animation.empty())i.image=i.animation.front().image;
+            level.idle.push_back(std::move(i));
         }
         m.levels.push_back(level);
     }
@@ -88,12 +104,13 @@ void decodeProfile(VoiceProfile &m,const QJsonObject &o){
     std::sort(m.levels.begin(),m.levels.end(),[](auto&a,auto&b){return a.db<b.db;});
     auto e=o.value("effects").toObject();
     m.effects={e.value("breath").toBool(),e.value("shake").toBool(),bounded(e,"breathPercent",1.5,0,5),bounded(e,"breathPeriod",4,1,10),
-        bounded(e,"shakePixels",2,0,15),bounded(e,"shakeHz",8,1,30),int(bounded(e,"shakeMode",2,0,2)),int(bounded(e,"breathMode",0,0,2))};
+        bounded(e,"shakePixels",2,0,15),bounded(e,"shakeHz",8,1,30),int(bounded(e,"shakeMode",2,0,2)),int(bounded(e,"breathMode",0,0,2)),bounded(e,"breathAngle",0,0,5)};
 }
 Model decode(const QString &key,const QJsonObject &o){
     Model m; m.id=key.toStdString();m.name=o.value("name").toString(key).toStdString();m.audioUuid=str(o.value("audioUuid"));
     m.width=int(bounded(o,"width",512,minCanvasSize,maxCanvasSize));m.height=int(bounded(o,"height",512,minCanvasSize,maxCanvasSize));
-    decodeProfile(m,o);
+    const int schema=o.value("schema").toInt(4);
+    decodeProfile(m,o,schema);
     QSet<QString> used;
     for(const auto &v:o.value("submodels").toArray()){
         const auto x=v.toObject();const auto key=x.value("id").toString();
@@ -107,7 +124,7 @@ Model decode(const QString &key,const QJsonObject &o){
             if(!x.value("inheritBreath").toBool(true))sub.overrides|=BreathMask;
             if(!x.value("inheritShake").toBool(true))sub.overrides|=ShakeMask;
         }
-        decodeProfile(sub,x);syncMarkers(m,sub);m.submodels.push_back(std::move(sub));
+        decodeProfile(sub,x,schema);syncMarkers(m,sub);m.submodels.push_back(std::move(sub));
     }
     // Schema 3: прежние эмоции превращаем в субмодели с резервным PNG.
     for(const auto &v:o.value("emotions").toArray()){
@@ -143,6 +160,10 @@ QString Store::language()const{
 bool Store::saveLanguage(const QString &language)const{
     auto settings=read(root_+"/settings.json");settings["language"]=language;return write(root_+"/settings.json",settings);
 }
+bool Store::dockBlockVisible(const QString &key)const{return read(root_+"/settings.json").value(key).toBool(true);}
+bool Store::saveDockBlock(const QString &key,bool visible)const{
+    auto settings=read(root_+"/settings.json");settings[key]=visible;return write(root_+"/settings.json",settings);
+}
 std::string Store::active()const{return str(read(root_+"/settings.json").value("active"));}
 Model Store::create(const QString &name)const{Model m; m.id=id().toStdString();m.name=name.toStdString();return m;}
 bool Store::duplicate(const Model &from, Model &to,const QString &name)const{
@@ -159,6 +180,29 @@ std::string Store::importPng(const Model &m,const QString &path)const{
     const auto filename=id()+".png";
     if(!QDir().mkpath(directory(m)+"/Images") || !QFile::copy(path,imagePath(m,filename.toStdString()))) return {};
     return filename.toStdString();
+}
+Animation Store::importGif(const Model &m,const QString &path)const{
+    // GIF декодируется ОДИН раз при импорте. Далее в модели только PNG и длительности.
+    QImageReader reader(path,"gif");const auto size=reader.size();
+    if(!reader.canRead()||!size.isValid()||size.width()>4096||size.height()>4096)return {};
+    constexpr quint64 budget=maxAnimationBytes;
+    const quint64 canvasBytes=quint64(m.width)*m.height*4;
+    const auto count=reader.imageCount();
+    if(count>int(maxAnimationFrames)||quint64(size.width())*size.height()*4*quint64(std::max(count,1))>budget||canvasBytes*quint64(std::max(count,1))>budget)return {};
+    if(!QDir().mkpath(directory(m)+"/Images"))return {};
+    Animation result;quint64 bytes=0;
+    auto fail=[&]{for(const auto &f:result)QFile::remove(imagePath(m,f.image));return Animation{};};
+    while(count>0?int(result.size())<count:reader.canRead()){
+        if(result.size()>=maxAnimationFrames||canvasBytes*(result.size()+1)>budget)return fail();
+        QImage frame=reader.read();if(frame.isNull())return fail();
+        bytes+=quint64(frame.width())*frame.height()*4;
+        if(bytes>budget)return fail();
+        const auto filename=(id()+".png").toStdString();QSaveFile output(imagePath(m,filename));
+        if(!output.open(QIODevice::WriteOnly)||!frame.save(&output,"PNG")||!output.commit())return fail();
+        result.push_back({filename,std::clamp(reader.nextImageDelay()/1000.,minFrameSeconds,maxFrameSeconds)});
+    }
+    if(count>0&&int(result.size())!=count)return fail();
+    return result;
 }
 namespace {
 // Формат MIZERPK1: заголовок, JSON, затем файлы в отсортированном порядке из JSON.
@@ -192,7 +236,7 @@ bool Store::importModel(const QString &path,Model &out)const{
     const auto json=QJsonDocument::fromJson(file.read(qint64(length)));
     if(!json.isObject())return false;
     const int schema=json.object().value("schema").toInt();
-    if(schema!=4&&schema!=5)return false;
+    if(schema!=4&&schema!=5&&schema!=6)return false;
     auto m=decode(id(),json.object());m.audioUuid.clear(); // UUID микрофона локален машине.
     const auto directoryPath=directory(m);
     if(!QDir().mkpath(directoryPath+"/Images"))return false;

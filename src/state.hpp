@@ -8,25 +8,38 @@
 #include <string>
 
 namespace mizer {
+constexpr size_t maxAnimationFrames=180;
+constexpr double minFrameSeconds=.04,maxFrameSeconds=60;
+constexpr uint64_t maxAnimationBytes=256ULL*1024*1024;
+struct AnimationFrame {
+    std::string image;
+    double seconds=.12;
+};
+using Animation=std::vector<AnimationFrame>;
+double animationDuration(const Animation &clip);
 struct Idle {
     std::string image;
     double minSeconds = 3, maxSeconds = 7, duration = .12;
     bool enabled = true;
     int chance = 100; // Шанс запуска после истечения интервала (0–100%).
+    bool independent=false; // По умолчанию входит в общий случайный таймер.
+    std::string name{}; // Непустое имя делает IDLE доступным в доке.
+    Animation animation{};
 };
 struct Level {
     int db = -60;
     std::string image;
     std::vector<Idle> idle;
     bool ownIdle=false; // Для субмодели: пустой собственный список отключает IDLE.
-    bool randomIdle=false; // Один общий таймер на список.
     double groupMin=3,groupMax=7;
+    Animation animation{};
 };
 struct Effects {
-    bool breath = false, shake = false;
+    bool breath = true, shake = true;
     double breathPercent = 1.5, breathPeriod = 4, shakePixels = 2, shakeHz = 8;
     int shakeMode = 2; // 0 постоянно, 1 речь, 2 пропорционально громкости
-    int breathMode = 0;
+    int breathMode = 2;
+    double breathAngle=0; // Опциональное раскачивание в градусах.
 };
 constexpr int minCanvasSize=16, maxCanvasSize=4096;
 struct VoiceProfile {
@@ -38,8 +51,8 @@ struct VoiceProfile {
 enum Override : uint32_t {
     Smooth=1u<<0, Release=1u<<1, Hysteresis=1u<<2,
     Breath=1u<<3, BreathPercent=1u<<4, BreathPeriod=1u<<5, BreathMode=1u<<6,
-    Shake=1u<<7, ShakePixels=1u<<8, ShakeHz=1u<<9, ShakeMode=1u<<10,
-    VoiceMask=Smooth|Release|Hysteresis, BreathMask=Breath|BreathPercent|BreathPeriod|BreathMode,
+    Shake=1u<<7, ShakePixels=1u<<8, ShakeHz=1u<<9, ShakeMode=1u<<10, BreathAngle=1u<<11,
+    VoiceMask=Smooth|Release|Hysteresis, BreathMask=Breath|BreathPercent|BreathPeriod|BreathMode|BreathAngle,
     ShakeMask=Shake|ShakePixels|ShakeHz|ShakeMode, AllOverrides=VoiceMask|BreathMask|ShakeMask
 };
 struct Submodel : VoiceProfile {
@@ -73,7 +86,7 @@ private:
 };
 struct Frame {
     std::string image, emotionId;
-    double scale = 1, dx = 0, dy = 0, db = -60;
+    double scale = 1, dx = 0, dy = 0, db = -60, angle=0;
     size_t level = 0;
 };
 
@@ -83,12 +96,22 @@ public:
     explicit State(unsigned seed = std::random_device{}()) : rng(seed) {}
     void reset(const VoiceProfile &m);
     Frame step(const VoiceProfile &m, double db, double dt);
+    bool triggerIdle(const VoiceProfile &m,size_t level,size_t index);
 private:
     double interval(double min,double max);
     bool roll(int chance);
     void enter(const VoiceProfile &m, size_t level);
     std::mt19937 rng;
-    std::vector<double> timers;
+    struct TimedIdle {size_t index;double left;};
+    std::vector<TimedIdle> timers;
+    // Курсор кадра: только переход между кадрами, без повторного поиска/декодирования.
+    struct Playback {size_t index=0;double passed=0;void reset(){index=0;passed=0;}
+        const std::string &advance(const Animation &clip,const std::string &fallback,double dt,bool loop);};
+    Playback basePlayback,idlePlayback;
+    void startIdle(const VoiceProfile &m,size_t level,size_t index,bool manual);
+    void finishIdle(const VoiceProfile &m);
+    bool manual=false,idleStarted=false;
+    size_t idleLevel=0;
     std::vector<size_t> candidates;
     double groupLeft=0;
     size_t active = 0;

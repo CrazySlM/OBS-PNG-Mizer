@@ -30,3 +30,8 @@ Wheel scrolling does not change numeric fields or closed combo boxes. Exact thre
 - Regular maximizable editor, separate from OBS docks. A separate dock only contains current-model emotion buttons.
 - Per-field automatic fallback for numeric parameters, modes and effect toggles. Muted values mean inherited; editing overrides, Reset restores parent. Marker sets and idle lists detach on edit; missing PNGs inherit. Explicitly disabled idle remains disabled.
 - Compact static UI, preview repaint only on changes.
+
+## v0.9.0
+- Model tab for general settings; quick actions dock with hideable emotion and named idle sections. Manual idle plays once, interrupts on voice marker change.
+- GIF and PNG frame editor, base loops and idle plays once; predecode and VRAM.
+- Shared random timer plus per-idle independent timer. Voice-driven breathing/shake defaults for new models, optional sway.

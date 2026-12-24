@@ -43,6 +43,7 @@ VoiceProfile resolveProfile(const Model &m,const std::string &id){
     if(!(s.overrides&BreathPercent))p.effects.breathPercent=m.effects.breathPercent;
     if(!(s.overrides&BreathPeriod))p.effects.breathPeriod=m.effects.breathPeriod;
     if(!(s.overrides&BreathMode))p.effects.breathMode=m.effects.breathMode;
+    if(!(s.overrides&BreathAngle))p.effects.breathAngle=m.effects.breathAngle;
     if(!(s.overrides&Shake))p.effects.shake=m.effects.shake;
     if(!(s.overrides&ShakePixels))p.effects.shakePixels=m.effects.shakePixels;
     if(!(s.overrides&ShakeHz))p.effects.shakeHz=m.effects.shakeHz;
@@ -51,10 +52,13 @@ VoiceProfile resolveProfile(const Model &m,const std::string &id){
     for(auto &l:p.levels){
         const auto *parent=at(m.levels,l.db);
         if(!parent){for(const auto &candidate:m.levels)if(candidate.db<=l.db)parent=&candidate;}
-        if(l.image.empty())l.image=!s.defaultImage.empty()?s.defaultImage:parent?parent->image:std::string{};
+        if(l.image.empty()&&l.animation.empty()){
+            l.image=!s.defaultImage.empty()?s.defaultImage:parent?parent->image:std::string{};
+            if(s.defaultImage.empty()&&parent)l.animation=parent->animation;
+        }
         // Не возвращаем обычное лицо при моргании мигрированной статической эмоции.
         if(!l.ownIdle&&s.defaultImage.empty()&&parent){
-            l.idle=parent->idle;l.randomIdle=parent->randomIdle;l.groupMin=parent->groupMin;l.groupMax=parent->groupMax;
+            l.idle=parent->idle;l.groupMin=parent->groupMin;l.groupMax=parent->groupMax;
         }
     }
     return p;
@@ -62,7 +66,8 @@ VoiceProfile resolveProfile(const Model &m,const std::string &id){
 std::vector<std::string> imageFiles(const Model &m){
     std::vector<std::string> result;
     auto add=[&](const std::string &f){if(!f.empty())result.push_back(f);};
-    auto scan=[&](const VoiceProfile &p){for(const auto &l:p.levels){add(l.image);for(const auto &i:l.idle)add(i.image);}};
+    auto clip=[&](const Animation &a){for(const auto &f:a)add(f.image);};
+    auto scan=[&](const VoiceProfile &p){for(const auto &l:p.levels){add(l.image);clip(l.animation);for(const auto &i:l.idle){add(i.image);clip(i.animation);}}};
     scan(m);for(const auto &s:m.submodels){scan(s);add(s.defaultImage);}
     std::sort(result.begin(),result.end());result.erase(std::unique(result.begin(),result.end()),result.end());return result;
 }
@@ -84,22 +89,55 @@ bool State::roll(int chance){
     // 0 и 100 не требуют работы генератора. Промежуточные шансы проверяются только по таймеру.
     return chance>=100||(chance>0&&std::uniform_int_distribution<int>(1,100)(rng)<=chance);
 }
-void State::enter(const VoiceProfile &m, size_t level) {
-    active = level; idleIndex = -1; idleLeft = 0; lowerFor = 0;
+double animationDuration(const Animation &clip){
+    double total=0;for(const auto &f:clip)total+=f.seconds;return total;
+}
+const std::string &State::Playback::advance(const Animation &clip,const std::string &fallback,double dt,bool loop){
+    if(clip.empty())return fallback;
+    if(index>=clip.size())reset();
+    passed+=dt;
+    while(passed>=clip[index].seconds){
+        if(index+1==clip.size()&&!loop){passed=clip[index].seconds;break;}
+        passed-=clip[index].seconds;index=(index+1)%clip.size();
+    }
+    return clip[index].image;
+}
+void State::enter(const VoiceProfile &m,size_t level){
+    active=level;idleIndex=-1;idleLeft=0;manual=false;lowerFor=0;
+    basePlayback.reset();idlePlayback.reset();
     timers.clear();candidates.clear();groupLeft=0;
     const auto &l=m.levels[level];
-    if(l.randomIdle){
-        for(size_t j=0;j<l.idle.size();++j){
-            const auto &i=l.idle[j];if(i.enabled&&!i.image.empty()&&i.chance>0)candidates.push_back(j);
-        }
-        if(!candidates.empty())groupLeft=interval(l.groupMin,l.groupMax);
-    }else{
-        for(const auto &i:l.idle)timers.push_back(i.enabled&&!i.image.empty()&&i.chance>0?interval(i.minSeconds,i.maxSeconds):0);
+    for(size_t j=0;j<l.idle.size();++j){
+        const auto &i=l.idle[j];
+        if(!i.enabled||i.chance<=0||(i.image.empty()&&i.animation.empty()))continue;
+        if(i.independent)timers.push_back({j,interval(i.minSeconds,i.maxSeconds)});
+        else candidates.push_back(j);
     }
+    if(!candidates.empty())groupLeft=interval(l.groupMin,l.groupMax);
+}
+void State::startIdle(const VoiceProfile &m,size_t level,size_t index,bool fromButton){
+    const auto &i=m.levels[level].idle[index];
+    idleLevel=level;idleIndex=int(index);manual=fromButton;idlePlayback.reset();idleStarted=true;
+    idleLeft=i.animation.empty()?i.duration:animationDuration(i.animation);
+}
+void State::finishIdle(const VoiceProfile &m){
+    if(idleIndex<0)return;
+    if(!manual){
+        const auto &l=m.levels[idleLevel];const auto &i=l.idle[size_t(idleIndex)];
+        if(i.independent){for(auto &t:timers)if(t.index==size_t(idleIndex)){t.left=interval(i.minSeconds,i.maxSeconds);break;}}
+        else groupLeft=interval(l.groupMin,l.groupMax);
+    }
+    idleIndex=-1;manual=false;idleLeft=0;
+}
+bool State::triggerIdle(const VoiceProfile &m,size_t level,size_t index){
+    if(level>=m.levels.size()||index>=m.levels[level].idle.size())return false;
+    const auto &i=m.levels[level].idle[index];
+    // Именованное событие можно запустить вручную даже при выключенном автозапуске.
+    if(i.name.empty()||(i.image.empty()&&i.animation.empty()))return false;
+    finishIdle(m);startIdle(m,level,index,true);return true;
 }
 void State::reset(const VoiceProfile &m) {
-    filtered = -60; clock = 0;
-    enter(m, 0);
+    filtered=-60;clock=0;enter(m,0);
 }
 Frame State::step(const VoiceProfile &m, double db, double dt) {
     dt = std::clamp(dt, 0., .2);
@@ -116,41 +154,37 @@ Frame State::step(const VoiceProfile &m, double db, double dt) {
         lowerFor += dt;
         if (lowerFor >= m.release) enter(m, target);
     } else lowerFor = 0;
-    const auto &level = m.levels[active];
-    if(level.randomIdle){
-        // Общий таймер: O(1) на тик, случайный выбор только по истечении интервала.
-        // Новый интервал отсчитываем после показа или неудачного броска.
-        if(idleIndex>=0){
-            if((idleLeft-=dt)<=0){idleIndex=-1;groupLeft=interval(level.groupMin,level.groupMax);}
-        }else if(active==previous&&!candidates.empty()&&(groupLeft-=dt)<=0){
-            const auto j=candidates.size()==1?candidates.front():candidates[std::uniform_int_distribution<size_t>(0,candidates.size()-1)(rng)];
-            const auto &i=level.idle[j];
-            if(roll(i.chance)){idleIndex=int(j);idleLeft=i.duration;}
-            else groupLeft=interval(level.groupMin,level.groupMax);
-        }
-    }else{
-        // Независимые таймеры идут параллельно. Просроченные ждут конца текущего IDLE.
-        for (size_t j=0; j<timers.size(); ++j)
-            if (active == previous && level.idle[j].enabled && level.idle[j].chance>0 && int(j)!=idleIndex) timers[j] -= dt;
-        if (idleIndex >= 0 && (idleLeft -= dt) <= 0) {
-            const auto &i=level.idle[size_t(idleIndex)];
-            timers[size_t(idleIndex)] = interval(i.minSeconds,i.maxSeconds);
-            idleIndex = -1;
-        }
-        if (idleIndex < 0) {
-            for (size_t j=0; j<timers.size(); ++j) {
-                const auto &i=level.idle[j];
-                if (i.enabled && i.chance>0 && !i.image.empty() && timers[j]<=0) {
-                    if(roll(i.chance)){idleIndex=int(j);idleLeft=i.duration;break;}
-                    timers[j]=interval(i.minSeconds,i.maxSeconds);
-                }
+    const auto &level=m.levels[active];
+    const bool same=active==previous;
+    const bool wasIdle=idleIndex>=0;
+    if(same){
+        // Общий и индивидуальные таймеры сосуществуют; один IDLE в кадре.
+        if(!candidates.empty()&&(idleIndex<0||manual||m.levels[idleLevel].idle[size_t(idleIndex)].independent))groupLeft-=dt;
+        for(auto &t:timers)if(idleIndex<0||manual||t.index!=size_t(idleIndex))t.left-=dt;
+        if(idleIndex>=0&&(idleLeft-=dt)<=1e-9)finishIdle(m);
+        if(idleIndex<0){
+            // Просроченные личные таймеры получают приоритет, общий ждёт.
+            for(auto &t:timers)if(t.left<=1e-9){
+                const auto &i=level.idle[t.index];
+                if(roll(i.chance)){startIdle(m,active,t.index,false);break;}
+                t.left=interval(i.minSeconds,i.maxSeconds);
+            }
+            if(idleIndex<0&&!candidates.empty()&&groupLeft<=1e-9){
+                const auto j=candidates.size()==1?candidates.front():candidates[std::uniform_int_distribution<size_t>(0,candidates.size()-1)(rng)];
+                if(roll(level.idle[j].chance))startIdle(m,active,j,false);
+                else groupLeft=interval(level.groupMin,level.groupMax);
             }
         }
     }
-    Frame f;
-    f.level=active; f.db=filtered;
-    f.image=idleIndex>=0 ? level.idle[size_t(idleIndex)].image : level.image;
-    if (f.image.empty()) f.image=m.levels.front().image;
+    Frame f;f.level=active;f.db=filtered;
+    if(idleIndex>=0){
+        const auto &i=m.levels[idleLevel].idle[size_t(idleIndex)];
+        // Новый IDLE всегда начинается с кадра 0, в том числе после завершения предыдущего.
+        f.image=idlePlayback.advance(i.animation,i.image,idleStarted?0:dt,false);idleStarted=false;
+    }else{
+        const auto &l=(level.image.empty()&&level.animation.empty())?m.levels.front():level;
+        f.image=basePlayback.advance(l.animation,l.image,same&&!wasIdle?dt:0,true);
+    }
     clock += dt;
     const auto &e=m.effects;
     constexpr double tau=6.283185307179586;
@@ -158,7 +192,11 @@ Frame State::step(const VoiceProfile &m, double db, double dt) {
         return mode==0 ? 1. : mode==1 ? (active>0?1.:0.) :
             (active>0?std::clamp((filtered+60)/60,0.,1.):0.);
     };
-    if(e.breath) f.scale=1+e.breathPercent*.01*gainFor(e.breathMode)*(.5-.5*std::cos(clock*tau/e.breathPeriod));
+    if(e.breath){
+        const double gain=gainFor(e.breathMode),phase=clock*tau/e.breathPeriod;
+        f.scale=1+e.breathPercent*.01*gain*(.5-.5*std::cos(phase));
+        if(e.breathAngle!=0)f.angle=e.breathAngle*gain*std::sin(phase);
+    }
     if(e.shake) {
         double gain=gainFor(e.shakeMode);
         f.dx=e.shakePixels*gain*std::sin(clock*tau*e.shakeHz);

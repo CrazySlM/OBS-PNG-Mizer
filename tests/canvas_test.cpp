@@ -30,16 +30,30 @@ int main(int argc,char **argv){
     const auto png=tmp.path()+"/test.png";assert(wide.save(png));
     model.levels.front().image=store.importPng(model,png);assert(!model.levels.front().image.empty());
     model.levels.push_back({-30,model.levels.front().image,{}});
-    model.levels[0].randomIdle=true;model.levels[0].groupMin=9;model.levels[0].groupMax=15;
+    model.levels[0].groupMin=9;model.levels[0].groupMax=15;
     model.levels[0].idle.push_back({model.levels.front().image,3,7,.2,true,25});
+    model.levels[0].idle[0].name="Blink";model.levels[0].idle[0].independent=true;
+    // Маленький GIF с двумя кадрами: проверяем реальное Qt-декодирование, а не только метаданные.
+    QFile gif(tmp.path()+"/two.gif");assert(gif.open(QIODevice::WriteOnly));
+    gif.write(QByteArray::fromBase64("R0lGODlhBAAEAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQADAAAACwAAAAABAAEAAACBISPCQUAIfkEAAwAAAAsAAAAAAQABACAAAD/AAAAAgSEjwkFADs="));gif.close();
+    auto anim=store.importGif(model,gif.fileName());assert(anim.size()==2);
+    assert(std::abs(anim[0].seconds-.12)<.001&&std::abs(anim[1].seconds-.12)<.001);
+    assert(QImage(store.imagePath(model,anim[0].image)).pixelColor(0,0)==QColor(Qt::red));
+    assert(QImage(store.imagePath(model,anim[1].image)).pixelColor(0,0)==QColor(Qt::blue));
+    model.levels[0].animation=anim;model.levels[0].image=anim.front().image;
+    model.levels[0].idle[0].animation=anim;model.levels[0].idle[0].image=anim.front().image;
     mizer::Submodel rage;rage.id="rage";rage.name="Rage";rage.overrides=mizer::Shake|mizer::Smooth;rage.smooth=0;rage.effects.shake=true;
     rage.levels={{-60,model.levels.front().image,{}}};mizer::syncMarkers(model,rage);model.submodels.push_back(rage);
     assert(store.save(model));
     const auto package=tmp.path()+"/test.pngmizer";assert(store.exportModel(model,package));
     mizer::Model imported;assert(store.importModel(package,imported));
     assert(imported.id!=model.id&&imported.width==1024&&imported.submodels.size()==1);
-    assert(imported.levels[0].randomIdle&&imported.levels[0].groupMin==9&&imported.levels[0].groupMax==15);
+    assert(imported.levels[0].groupMin==9&&imported.levels[0].groupMax==15);
     assert(imported.levels[0].idle[0].chance==25);
+    assert(imported.levels[0].idle[0].independent&&imported.levels[0].idle[0].name=="Blink");
+    assert(imported.levels[0].animation.size()==2&&imported.levels[0].idle[0].animation.size()==2);
+    assert(imported.effects.breath&&imported.effects.shake&&imported.effects.breathMode==2);
+
     assert(imported.submodels.front().effects.shake&&imported.submodels.front().overrides==(mizer::Shake|mizer::Smooth));
     assert(QFile::exists(store.imagePath(imported,model.levels.front().image)));
     QFile bad(tmp.path()+"/bad.pngmizer");assert(bad.open(QIODevice::WriteOnly));bad.write("MIZERPK1");bad.close();
@@ -55,10 +69,11 @@ int main(int argc,char **argv){
     assert(found);
     auto v4=store.create("Schema4");assert(store.save(v4));
     QFile previous(store.directory(v4)+"/model.json");assert(previous.open(QIODevice::WriteOnly|QIODevice::Truncate));
-    previous.write(R"({"schema":4,"smooth":0.5,"effects":{"breath":true},"submodels":[{"id":"v4","name":"V4","inheritVoice":false,"smooth":0,"release":0.4,"inheritBreath":true,"inheritShake":false,"effects":{"shake":false}}]})");previous.close();
+    previous.write(R"({"schema":4,"levels":[{"db":-60,"randomIdle":false,"idle":[{"image":"old.png"}]},{"db":-30,"randomIdle":true,"idle":[{"image":"other.png"}]}],"smooth":0.5,"effects":{"breath":true},"submodels":[{"id":"v4","name":"V4","inheritVoice":false,"smooth":0,"release":0.4,"inheritBreath":true,"inheritShake":false,"effects":{"shake":false}}]})");previous.close();
     found=false;for(const auto &m:store.loadAll())if(m.id==v4.id){
         found=true;const auto &sub=m.submodels.front();
         assert(sub.overrides==(mizer::VoiceMask|mizer::ShakeMask));
+        assert(m.levels[0].idle[0].independent&&!m.levels[1].idle[0].independent);
         const auto resolved=mizer::resolveProfile(m,"v4");
         assert(resolved.smooth==0&&resolved.release==.4&&resolved.effects.breath&&!resolved.effects.shake);
     }
