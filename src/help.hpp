@@ -3,8 +3,9 @@
 namespace mizer {
 inline const char *faqHtml=R"FAQ(
 <h2>Первый запуск</h2>
-<p><b>Важно:</b> изменения модели вступают в силу после кнопки «Сохранить» в верхней строке. Предпросмотр показывает сохранённую модель. Вкладка «Модель» содержит общий источник звука по умолчанию (для новых и импортированных моделей) и отдельный источник текущей модели.</p>
-<h3>Слои</h3><p>Добавьте PNG, GIF или последовательность кадров во вкладке «Слои». Укажите положение, размер, поворот и расположение перед или за аватаром. Порядок в списке определяет наложение внутри каждой группы: нижний элемент рисуется последним. После сохранения переключайте слои в отдельном блоке дока или назначьте горячие клавиши OBS на переключение и удержание. Все слои движутся вместе с аватаром и работают во всех его эмоциях.</p>
+<p><b>Важно:</b> PNG, метки, слои и другие визуальные изменения модели вступают в силу после кнопки «Сохранить». Источник звука и параметры громкости действуют сразу; сохранение закрепляет их, отмена восстанавливает прежние значения. Вкладка «Модель» содержит общий источник звука по умолчанию (для новых и импортированных моделей) и отдельный источник текущей модели.</p>
+<h3>Слои</h3><p>Добавьте PNG, GIF или последовательность кадров во вкладке «Слои». Укажите положение, размер, поворот и расположение перед или за аватаром. Порядок в списке определяет наложение внутри каждой группы: нижний элемент рисуется последним. После сохранения переключайте слои в отдельном блоке дока или назначьте горячие клавиши OBS на переключение и удержание. Все слои движутся вместе с аватаром. Активация: вручную, по эмоции, по диапазону активной метки или обоим условиям. Переключение вручную переопределяет автоматическое условие до его следующего изменения, удержание временно показывает слой.</p>
+<h3>Вариации речи</h3><p>Добавьте PNG через «+ Вариации PNG» на выбранной метке (до 32 вместе с основным). Пока метка активна, вариации меняются в случайном порядке без повторов в цикле. Интервал общий: 150 мс по умолчанию, 40–5000 мс во вкладке «Модель». IDLE приостанавливает смену.</p>
 <ol>
 <li>Добавьте источник <b>OBS-PNG-Mizer</b> в сцену OBS и расположите его как обычную картинку.</li>
 <li>Откройте редактор OBS-PNG-Mizer через меню «Сервис». Это отдельное окно с обычной кнопкой разворачивания на весь экран. В «Док-панелях» доступна панель «PNG-Mizer: Быстрые действия».</li>
@@ -43,8 +44,9 @@ inline const char *faqHtml=R"FAQ(
 )FAQ";
 inline const char *faqHtmlEn=R"FAQ(
 <h2>First run</h2>
-<p><b>Important:</b> model changes take effect only after pressing Save at the top. The preview shows the saved model. Model contains a global default audio source for new and imported models, alongside the individual model source.</p>
-<h3>Layers</h3><p>Add PNG, GIF or a frame sequence in Layers. Set position, scale, angle and front/back placement. Lower entries in each group are drawn last. After saving, toggle layers in the dock or assign OBS toggle/hold hotkeys. Layers share avatar motion in all emotions.</p>
+<p><b>Important:</b> PNG, markers, layers and other visual model edits require Save. Audio source and voice tuning apply immediately; Save persists them and Discard restores saved values. Model contains a global default audio source for new and imported models, alongside the individual model source.</p>
+<h3>Layers</h3><p>Add PNG, GIF or a frame sequence in Layers. Set position, scale, angle and front/back placement. Lower entries in each group are drawn last. After saving, toggle layers in the dock or assign OBS toggle/hold hotkeys. Layers share avatar motion. Activation: manual, emotion, active marker range, or both conditions. Toggle overrides the automatic condition until it changes; hold temporarily shows the layer.</p>
+<h3>Voice variations</h3><p>Add PNGs via + PNG variations on a marker (up to 32 including the base). Variants cycle randomly without repeats while the marker stays active. Set the shared interval in Model: default 150 ms, 40–5000 ms. Idle pauses cycling.</p>
 <ol>
 <li>Add an <b>OBS-PNG-Mizer</b> source to your OBS scene and position it like an image.</li>
 <li>Open OBS-PNG-Mizer from the Tools menu. The editor is a regular maximizable window. The Docks menu contains PNG-Mizer: Quick actions.</li>

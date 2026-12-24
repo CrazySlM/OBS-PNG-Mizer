@@ -4,13 +4,13 @@
 
 A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. No browser source, separate application or network service is required.
 
-**Target:** OBS Studio 33.0.3, Windows 10/11 x64. Version 0.10.0 is a test release; a successful build is not a guarantee of runtime compatibility. Version 0.5.0 was confirmed to launch by the project owner.
+**Target:** OBS Studio 33.0.3, Windows 10/11 x64. Version 1.0.0 is a test release; a successful build is not a guarantee of runtime compatibility. Version 0.5.0 was confirmed to launch by the project owner.
 
 ## Features
 
 - Any number of unique voice thresholds between −59 and 0 dB; silence is the permanent −60 dB state. Assign a separate PNG to each state.
 - Idle PNG or animation per voice state, with a shared random timer and optional independent timers per event. Voice state changes interrupt idle images immediately.
-- Multiple models, model-specific thresholds, audio source, effects and canvas dimensions. Automatic saving, duplication and local PNG copies.
+- Multiple models, model-specific thresholds, audio source, effects and canvas dimensions. Explicit Save, live audio tuning, duplication and local PNG copies.
 - Independent source width and height (16–4096 pixels each). Fit wide or tall avatars without stretching; bottom-center alignment keeps the character grounded.
 - Optional breathing and shaking: always, while speaking, or scaled by voice volume.
 - Voice-reactive emotions with per-field automatic fallback to the model, plus independent marker sets and idle lists when edited. A maximizable separate editor and lightweight quick-actions dock.
@@ -37,7 +37,7 @@ PNG files of differing aspect ratios fit inside the canvas with transparent padd
 
 ## Development and licensing
 
-The plugin is native C++17 using libobs, Qt 6 and OBS frontend APIs. See [architecture and build instructions](docs/DEVELOPMENT.en.md), [technical specification](docs/SPEC.en.md) and [changelog](CHANGELOG.md). CI builds against OBS 33.0.3 and packages the DLL, installation instructions and corresponding source.
+The plugin is native C++17 using libobs, Qt 6 and OBS frontend APIs. See [architecture and build instructions](docs/DEVELOPMENT.en.md), [technical specification](docs/SPEC.en.md) and [changelog](CHANGELOG.md). CI builds against OBS 33.0.3, 32.2.2 and checks the latest stable and newer pre-release SDK when available. Each build uses its own SDK/Qt; the release ZIP targets OBS 33.0.3. This does not substitute for a real OBS runtime test.
 
 GPL-2.0-or-later. See [LICENSE](LICENSE). The project may be used, modified and redistributed under the license terms, with applicable license and attribution notices preserved. Your PNG artwork remains separate from the plugin's license.
 
@@ -46,6 +46,14 @@ GPL-2.0-or-later. See [LICENSE](LICENSE). The project may be used, modified and 
 ## Support development
 
 [Boosty](https://boosty.to/crazyb0t) · [DonatePay](https://new.donatepay.ru/@CrazySim) · [DonationAlerts](https://www.donationalerts.com/r/crazysim). Entire plugin remains free under GPL. See [AUTHORS.md](AUTHORS.md).
+
+### New in 1.0.0
+
+- Audio source, smoothing, release delay and hysteresis apply immediately for the current committed model/emotion; Save persists them and Discard restores the saved values. PNG, thresholds, layers and other model edits still require Save.
+- Add extra PNG variations on any voice marker. Each shuffled cycle shows every variant once, including the original image/clip, even at constant volume. The global interval is 150 ms by default (40–5000 ms), in Model. Idle pauses cycling; marker changes preempt the interval. Up to 32 variants per marker.
+- Layers can activate manually, by emotion, by the active volume marker range, or both. Dock/hotkey toggle overrides the rule until its condition changes; hold temporarily shows the layer.
+- Schema 8 supports new variations and layer triggers; schema 4–7 packages can still be imported. Back up models before updating.
+- Compatibility builds and automated tests run on multiple OBS SDKs, including newer pre-releases when available, and once a week. The plugin has no additional runtime dependencies.
 
 ### New in 0.10.0
 

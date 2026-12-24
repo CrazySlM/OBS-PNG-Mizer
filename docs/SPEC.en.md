@@ -42,3 +42,10 @@ Wheel scrolling does not change numeric fields or closed combo boxes. Exact thre
 - Global default audio source for new/imported models; individual model source retained.
 - Model-wide PNG/GIF/frame-sequence accessory layers with position, scale, angle, front/back ordering and shared motion; independent toggle/hold hotkeys and hideable dock block. Schema 7 packages.
 - Idle deletion at card bottom with confirmation.
+
+## v1.0.0
+
+- Audio source and smooth/release/hysteresis are copied independently from the draft, with no texture reload or visual draft changes. Discard restores saved values. Marker edits remain draft-only.
+- levels[].variations holds extra unique PNGs; the base image/clip is the first logical variant. Shuffle on marker entry and at cycle boundaries only. Idle pauses cycling. Global variationMs (40–5000, default 150) is stored in settings.json.
+- Layers store trigger (0 manual, 1 emotion, 2 volume, 3 both), emotionId (empty = base), and inclusive minDb/maxDb matching the active marker. Toggle overrides until the condition changes; hold shows temporarily. Old layers remain manual. Schema 8.
+- CI builds separate SDK/Qt targets for OBS 32.2.2, 33.0.3, latest stable and a newer pre-release if available, with weekly checks. The release binary targets 33.0.3; Actions artifacts and compile tests do not prove actual OBS runtime compatibility.

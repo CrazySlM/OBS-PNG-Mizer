@@ -39,3 +39,10 @@ The editor is a regular Qt::Window with maximize/restore, not an OBS dock. A sep
 
 ### v0.9.0
 Qt decodes GIF once on import, saving timed PNG frames in schema 6. Engine preloads only PNG; Playback advances a cursor at 30 Hz; sway uses the GPU matrix. Creation limits: 180 frames, 256 MiB decoded images/textures per clip, minimum 40 ms. Named idle and independent flag support mixed scheduling; manual playback validates model/emotion, threshold, index and name. Voice-level changes interrupt idle. MIZERPK1 includes every referenced PNG; schema 4/5 imports, old randomIdle=false becomes per-idle independent=true. Existing motion settings are preserved.
+
+## v1.0.0
+
+- Audio source and smooth/release/hysteresis are copied independently from the draft, with no texture reload or visual draft changes. Discard restores saved values. Marker edits remain draft-only.
+- levels[].variations holds extra unique PNGs; the base image/clip is the first logical variant. Shuffle on marker entry and at cycle boundaries only. Idle pauses cycling. Global variationMs (40–5000, default 150) is stored in settings.json.
+- Layers store trigger (0 manual, 1 emotion, 2 volume, 3 both), emotionId (empty = base), and inclusive minDb/maxDb matching the active marker. Toggle overrides until the condition changes; hold shows temporarily. Old layers remain manual. Schema 8.
+- CI builds separate SDK/Qt targets for OBS 32.2.2, 33.0.3, latest stable and a newer pre-release if available, with weekly checks. The release binary targets 33.0.3; Actions artifacts and compile tests do not prove actual OBS runtime compatibility.

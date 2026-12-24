@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <random>
+#include <map>
 #include <vector>
 #include <string>
 
@@ -33,7 +34,10 @@ struct Level {
     bool ownIdle=false; // Для субмодели: пустой собственный список отключает IDLE.
     double groupMin=3,groupMax=7;
     Animation animation{};
+    std::vector<std::string> variations{}; // Additional distinct PNGs; primary image/clip is variant 0.
 };
+constexpr size_t maxVoiceVariations=32; // Includes the primary image/clip.
+constexpr int minVariationMs=40,maxVariationMs=5000,defaultVariationMs=150;
 struct Effects {
     bool breath = true, shake = true;
     double breathPercent = 1.5, breathPeriod = 4, shakePixels = 2, shakeHz = 8;
@@ -63,11 +67,15 @@ struct Submodel : VoiceProfile {
     std::string defaultImage;
 };
 // Слой использует тот же холст и общую матрицу движения, что и аватар.
+enum class LayerTrigger { Manual, Emotion, Volume, Both };
 struct Layer {
     std::string id,name,image;
     Animation animation;
     double x=0,y=0,scale=1,angle=0;
     bool behind=false,enabled=false;
+    LayerTrigger trigger=LayerTrigger::Manual;
+    std::string emotionId; // Empty = base model.
+    int minDb=-60,maxDb=0; // Inclusive active threshold (not raw microphone peak).
 };
 struct Model : VoiceProfile {
     std::string id, name, audioUuid;
@@ -81,6 +89,8 @@ void syncMarkers(const Model &m,Submodel &sub);
 // Возвращает новый индекс метки или -1, если значение недопустимо/занято.
 int moveMarker(Model &m,Submodel *sub,size_t index,int db);
 std::vector<std::string> imageFiles(const Model &m);
+// Copy only live audio controls, never unsaved sprites, thresholds or effects.
+bool copyAudioSettings(Model &target,const Model &source);
 class Selection {
 public:
     std::string active()const{return held.empty()?selected:held.back();}
@@ -108,11 +118,17 @@ public:
     void bind(const Model &old,const Model &model);
     void toggle(const Model &m,const std::string &id);
     void hold(const Model &m,const std::string &id,bool pressed);
+    void updateContext(const Model &m,const std::string &emotion,int db);
     void step(const Model &m,double dt);
     const std::vector<Item>& visible() const{return items;}
 private:
     std::vector<std::string> selected,held;
     std::vector<Item> items;
+    std::map<std::string,bool> automatic,overrides;
+    std::string activeEmotion;
+    int activeDb=-60;
+    bool automaticFor(const Model &m,const Layer &l) const;
+    bool isVisible(const Layer &l) const;
     void rebuild(const Model &m);
 };
 // Независимый от OBS автомат состояний. Время задаётся извне для тестов.
@@ -122,6 +138,7 @@ public:
     void reset(const VoiceProfile &m);
     Frame step(const VoiceProfile &m, double db, double dt);
     bool triggerIdle(const VoiceProfile &m,size_t level,size_t index);
+    void setVariationMs(int ms){variationSeconds=std::clamp(ms,minVariationMs,maxVariationMs)/1000.;}
 private:
     double interval(double min,double max);
     bool roll(int chance);
@@ -130,6 +147,11 @@ private:
     struct TimedIdle {size_t index;double left;};
     std::vector<TimedIdle> timers;
     Playback basePlayback,idlePlayback;
+    std::vector<size_t> variationOrder;
+    size_t variationPosition=0;
+    double variationElapsed=0,variationSeconds=defaultVariationMs/1000.;
+    void shuffleVariations(const Level &l);
+    const Level &baseLevel(const VoiceProfile &m) const;
     void startIdle(const VoiceProfile &m,size_t level,size_t index,bool manual);
     void finishIdle(const VoiceProfile &m);
     bool manual=false,idleStarted=false;

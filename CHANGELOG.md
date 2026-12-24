@@ -1,5 +1,11 @@
 # Changelog / История изменений
 
+## 1.0.0
+- Live audio source and filter tuning with draft rollback. / Источник звука и параметры громкости применяются сразу с возможностью отмены.
+- Shuffled PNG variants per marker, global interval, pause for IDLE. / Вариации PNG без повторов в цикле и общий интервал.
+- Automatic layer rules by emotion and/or volume marker, temporary manual override. / Автоматические слои по эмоции и/или громкости.
+- Schema 8, import of schema 4–7; multi-SDK CI and weekly compatibility checks. / Схема 8, импорт старых пакетов, проверки сборки на разных версиях OBS.
+
 ## 0.10.0
 - Explicit draft Save and safe discard/cancel. / Явное сохранение черновика.
 - Global default audio for creation/import; model-specific overrides. / Источник звука по умолчанию при создании и импорте.

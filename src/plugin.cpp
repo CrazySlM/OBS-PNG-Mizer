@@ -38,7 +38,7 @@ bool obs_module_load(){
     info.get_name=name;info.create=create;info.destroy=destroy;info.show=show;info.hide=hide;
     info.get_width=width;info.get_height=height;info.video_render=render;
     obs_register_source(&info);obs_add_tick_callback(tick,engine.get());
-    blog(LOG_INFO,"[OBS-PNG-Mizer] 0.10.0 loaded");
+    blog(LOG_INFO,"[OBS-PNG-Mizer] 1.0.0 loaded");
     return true;
 }
 void obs_module_post_load(){
@@ -46,6 +46,7 @@ void obs_module_post_load(){
     if(!path){blog(LOG_ERROR,"[OBS-PNG-Mizer] No configuration directory");return;}
     const QString root=QString::fromUtf8(path);bfree(path);
     auto *parent=static_cast<QMainWindow*>(obs_frontend_get_main_window());
+    if(!parent){blog(LOG_WARNING,"[OBS-PNG-Mizer] OBS main window unavailable; editor and dock not initialized");return;}
     mizer::Store store(root);
     const auto language=store.language();
     mizer::configureLanguage(language,QString::fromUtf8(obs_get_locale()));

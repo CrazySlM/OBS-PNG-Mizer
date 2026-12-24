@@ -2,6 +2,7 @@
 #include "../src/state.hpp"
 #include <cassert>
 #include <iostream>
+#include <set>
 using namespace mizer;
 int main(){
     Model m; m.smooth=0; m.levels={{-60,"base",{{"blink",.1,.1,.12,true}}},{-40,"talk",{}},{-15,"loud",{}}};
@@ -118,5 +119,69 @@ int main(){
     player.bind(layered,layered);assert(player.visible().size()==1&&player.visible()[0].index==1);
     Model next=layered;next.id="another";player.bind(layered,next);assert(player.visible().size()==1&&player.visible()[0].index==0);
     auto layerFiles=imageFiles(layered);assert(std::find(layerFiles.begin(),layerFiles.end(),"hat2.png")!=layerFiles.end());
+    // Every PNG appears exactly once per shuffled cycle at a steady voice level.
+    Model voices;voices.id="voice";voices.smooth=0;voices.release=0;voices.hysteresis=0;
+    voices.levels={{-60,"quiet.png",{}},{-30,"talk.png",{}},{-10,"loud.png",{}}};
+    voices.levels[1].variations={"a.png","b.png","c.png"};
+    State v(73);v.setVariationMs(100);v.reset(voices);
+    std::string prev;
+    auto shot=v.step(voices,-20,.05);assert(shot.level==1);
+    for(int cycle=0;cycle<12;++cycle){
+        std::set<std::string> seen;
+        for(int n=0;n<4;++n){
+            assert(shot.image!=prev);prev=shot.image;seen.insert(shot.image);
+            assert(v.step(voices,-20,.04).image==prev);
+            shot=v.step(voices,-20,.06);
+        }
+        assert((seen==std::set<std::string>{"talk.png","a.png","b.png","c.png"}));
+    }
+    assert(v.step(voices,-5,.01).image=="loud.png"); // threshold preempts interval
+    assert(v.step(voices,-60,.01).image=="quiet.png");
+    assert(v.step(voices,-60,.2).image=="quiet.png");
+    voices.levels[1].variations={"a.png"};v.reset(voices);
+    const auto firstVariant=v.step(voices,-20,.01).image;
+    assert(v.step(voices,-20,.1).image!=firstVariant);
+    assert(v.step(voices,-20,.1).image==firstVariant);
+    v.setVariationMs(200);v.reset(voices);
+    const auto before=v.step(voices,-20,.01).image;
+    assert(v.step(voices,-20,.1).image==before);
+    assert(v.step(voices,-20,.1).image!=before);
+    // Manual IDLE interrupts base playback, resumes the same variant afterward.
+    Idle blink;blink.name="blink";blink.image="blink.png";blink.enabled=false;blink.duration=.1;
+    voices.levels[1].idle={blink};v.reset(voices);
+    const auto beforeIdle=v.step(voices,-20,.01).image;
+    assert(v.triggerIdle(voices,1,0));assert(v.step(voices,-20,0).image=="blink.png");
+    assert(v.step(voices,-20,.11).image==beforeIdle);
+    Submodel child;child.id="rage";syncMarkers(voices,child);voices.submodels.push_back(child);
+    assert(resolveProfile(voices,"rage").levels[1].variations==voices.levels[1].variations);
+    auto &voiceChild=voices.submodels.front();
+    voiceChild.levels[1].image="rage.png";
+    assert(resolveProfile(voices,"rage").levels[1].variations.empty());
+    const auto variantFiles=imageFiles(voices);assert(std::find(variantFiles.begin(),variantFiles.end(),"a.png")!=variantFiles.end());
+    // Live audio edits do not publish structural draft changes or effects.
+    auto draftVoice=voices;draftVoice.audioUuid="new-mic";draftVoice.smooth=.7;draftVoice.levels[1].db=-45;
+    draftVoice.levels[1].image="unsaved.png";draftVoice.effects.breath=false;
+    draftVoice.submodels.front().smooth=.3;draftVoice.submodels.front().overrides=Smooth|Shake;
+    assert(copyAudioSettings(voices,draftVoice));
+    assert(voices.audioUuid=="new-mic"&&voices.smooth==.7&&voices.levels[1].db==-30&&voices.levels[1].image=="talk.png"&&voices.effects.breath);
+    assert(voices.submodels.front().overrides==Smooth&&voices.submodels.front().smooth==.3);
+    assert(!copyAudioSettings(voices,draftVoice));
+    draftVoice.id="other";draftVoice.audioUuid="other";assert(!copyAudioSettings(voices,draftVoice)&&voices.audioUuid=="new-mic");
+    // Automatic layer conditions use stable selected thresholds and emotion IDs.
+    Layer autoHat=hat;autoHat.id="auto";autoHat.trigger=LayerTrigger::Both;autoHat.emotionId="rage";autoHat.minDb=-30;autoHat.maxDb=-10;
+    Layer autoBase=glasses;autoBase.id="base";autoBase.trigger=LayerTrigger::Emotion;
+    Layer autoVoice=glasses;autoVoice.id="volume";autoVoice.trigger=LayerTrigger::Volume;autoVoice.minDb=-30;autoVoice.maxDb=-30;
+    voices.layers={autoHat,autoBase,autoVoice};LayerPlayer rules;rules.bind(Model{},voices);
+    assert(rules.visible().size()==1&&rules.visible()[0].index==1);
+    rules.updateContext(voices,"rage",-30);assert(rules.visible().size()==2&&rules.visible()[0].index==0&&rules.visible()[1].index==2);
+    rules.step(voices,.11);assert(rules.visible()[0].image=="hat2.png");
+    rules.updateContext(voices,"rage",-10);assert(rules.visible().size()==1&&rules.visible()[0].image=="hat2.png");
+    rules.toggle(voices,"auto");assert(rules.visible().empty());
+    rules.updateContext(voices,"rage",-30);assert(rules.visible().size()==1&&rules.visible()[0].index==2); // condition still true, override retained
+    rules.hold(voices,"auto",true);assert(rules.visible().size()==2);
+    rules.hold(voices,"auto",false);assert(rules.visible().size()==1);
+    rules.updateContext(voices,"rage",-60);assert(rules.visible().empty());
+    rules.updateContext(voices,"rage",-30);assert(rules.visible().size()==2); // condition changed, override cleared
+    rules.updateContext(voices,"",-60);assert(rules.visible().size()==1&&rules.visible()[0].index==1);
     std::cout<<"state tests passed\n";
 }

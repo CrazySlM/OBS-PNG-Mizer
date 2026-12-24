@@ -46,7 +46,14 @@ int main(int argc,char **argv){
     rage.levels={{-60,model.levels.front().image,{}}};mizer::syncMarkers(model,rage);model.submodels.push_back(rage);
     assert(store.save(model));
     mizer::Layer layer;layer.id="layer";layer.name="Hat";layer.image=anim.front().image;layer.animation=anim;layer.x=12;layer.y=-14;layer.scale=.8;layer.angle=5;layer.behind=true;layer.enabled=true;
-    model.layers.push_back(layer);model.audioUuid="individual";assert(store.save(model));
+    layer.trigger=mizer::LayerTrigger::Both;layer.emotionId="rage";layer.minDb=-30;layer.maxDb=-10;
+    model.layers.push_back(layer);model.audioUuid="individual";
+    const auto extra=store.importPng(model,png);assert(!extra.empty());
+    model.levels[0].variations={extra};assert(store.save(model));
+    assert(store.variationMs()==mizer::defaultVariationMs);
+    assert(store.saveVariationMs(170)&&store.variationMs()==170);
+    assert(store.saveVariationMs(1)&&store.variationMs()==mizer::minVariationMs);
+    assert(store.saveVariationMs(100000)&&store.variationMs()==mizer::maxVariationMs);
     auto draft=model;draft.name="Unsaved";draft.layers.clear();assert(!store.equivalent(model,draft));assert(store.equivalent(model,model));
     assert(store.saveDefaultAudio("local-mic"));assert(store.defaultAudio()=="local-mic");assert(store.create("New").audioUuid=="local-mic");
     const auto committed=store.loadAll();assert(committed.size()==1&&committed[0].name==model.name&&committed[0].audioUuid=="individual"&&committed[0].layers.size()==1);
@@ -54,6 +61,8 @@ int main(int argc,char **argv){
     mizer::Model imported;assert(store.importModel(package,imported));
     assert(imported.audioUuid=="local-mic"&&imported.layers.size()==1);
     const auto &restored=imported.layers.front();assert(restored.id=="layer"&&restored.name=="Hat"&&restored.animation.size()==2&&restored.x==12&&restored.y==-14&&restored.scale==.8&&restored.angle==5&&restored.behind&&restored.enabled);
+    assert(restored.trigger==mizer::LayerTrigger::Both&&restored.emotionId=="rage"&&restored.minDb==-30&&restored.maxDb==-10);
+    assert(imported.levels[0].variations==model.levels[0].variations&&QFile::exists(store.imagePath(imported,extra)));
     assert(imported.id!=model.id&&imported.width==1024&&imported.submodels.size()==1);
     assert(imported.levels[0].groupMin==9&&imported.levels[0].groupMax==15);
     assert(imported.levels[0].idle[0].chance==25);
@@ -83,6 +92,14 @@ int main(int argc,char **argv){
         assert(m.levels[0].idle[0].independent&&!m.levels[1].idle[0].independent);
         const auto resolved=mizer::resolveProfile(m,"v4");
         assert(resolved.smooth==0&&resolved.release==.4&&resolved.effects.breath&&!resolved.effects.shake);
+    }
+    assert(found);
+    // Schema 7 models have no automatic rules or variations, preserving manual behavior.
+    auto v7=store.create("Schema7");assert(store.save(v7));
+    QFile prior(store.directory(v7)+"/model.json");assert(prior.open(QIODevice::WriteOnly|QIODevice::Truncate));
+    prior.write(R"({"schema":7,"levels":[{"db":-60,"image":"old.png"}],"layers":[{"id":"old","image":"old.png","enabled":true}]})");prior.close();
+    found=false;for(const auto &m:store.loadAll())if(m.id==v7.id){
+        found=true;assert(m.levels[0].variations.empty()&&m.layers[0].trigger==mizer::LayerTrigger::Manual&&m.layers[0].enabled);
     }
     assert(found);
     std::cout<<"canvas and store tests passed\n";

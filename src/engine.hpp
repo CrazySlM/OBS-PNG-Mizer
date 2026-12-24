@@ -18,6 +18,8 @@ public:
     Engine();
     ~Engine();
     void setModel(Model model, QString imagesDir);
+    void applyAudioSettings(const Model &draft); // Live audio-only, rolled back on discard.
+    void setVariationMs(int ms);
     void triggerEmotion(const std::string &modelId,const std::string &emotionId);
     void holdSubmodel(const std::string &modelId,const std::string &id,bool pressed);
     void clearEmotion();
@@ -51,6 +53,7 @@ private:
     std::unique_ptr<Decoded> uploading;
     std::map<std::string,Texture> textures, staging;
     void refreshProfile();
+    void updateLayerContext();
     void applyRequest(Request request);
     Selection selection;
     LayerPlayer layerPlayer;

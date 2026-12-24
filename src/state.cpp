@@ -54,7 +54,7 @@ VoiceProfile resolveProfile(const Model &m,const std::string &id){
         if(!parent){for(const auto &candidate:m.levels)if(candidate.db<=l.db)parent=&candidate;}
         if(l.image.empty()&&l.animation.empty()){
             l.image=!s.defaultImage.empty()?s.defaultImage:parent?parent->image:std::string{};
-            if(s.defaultImage.empty()&&parent)l.animation=parent->animation;
+            if(s.defaultImage.empty()&&parent){l.animation=parent->animation;l.variations=parent->variations;}
         }
         // Не возвращаем обычное лицо при моргании мигрированной статической эмоции.
         if(!l.ownIdle&&s.defaultImage.empty()&&parent){
@@ -67,10 +67,26 @@ std::vector<std::string> imageFiles(const Model &m){
     std::vector<std::string> result;
     auto add=[&](const std::string &f){if(!f.empty())result.push_back(f);};
     auto clip=[&](const Animation &a){for(const auto &f:a)add(f.image);};
-    auto scan=[&](const VoiceProfile &p){for(const auto &l:p.levels){add(l.image);clip(l.animation);for(const auto &i:l.idle){add(i.image);clip(i.animation);}}};
+    auto scan=[&](const VoiceProfile &p){for(const auto &l:p.levels){add(l.image);clip(l.animation);for(const auto &v:l.variations)add(v);for(const auto &i:l.idle){add(i.image);clip(i.animation);}}};
     scan(m);for(const auto &s:m.submodels){scan(s);add(s.defaultImage);}
     for(const auto &l:m.layers){add(l.image);clip(l.animation);}
     std::sort(result.begin(),result.end());result.erase(std::unique(result.begin(),result.end()),result.end());return result;
+}
+bool copyAudioSettings(Model &target,const Model &source){
+    if(target.id!=source.id)return false;
+    bool changed=target.audioUuid!=source.audioUuid;target.audioUuid=source.audioUuid;
+    auto copy=[&](VoiceProfile &a,const VoiceProfile &b){
+        changed|=a.smooth!=b.smooth||a.release!=b.release||a.hysteresis!=b.hysteresis;
+        a.smooth=b.smooth;a.release=b.release;a.hysteresis=b.hysteresis;
+    };
+    copy(target,source);
+    for(auto &a:target.submodels){
+        const auto it=std::find_if(source.submodels.begin(),source.submodels.end(),[&](const auto &b){return a.id==b.id;});
+        if(it==source.submodels.end())continue;
+        copy(a,*it);const auto flags=(a.overrides&~uint32_t(VoiceMask))|(it->overrides&VoiceMask);
+        changed|=flags!=a.overrides;a.overrides=flags;
+    }
+    return changed;
 }
 void Selection::toggle(const std::string &id){selected=active()==id?std::string{}:id;held.clear();}
 void Selection::hold(const std::string &id,bool pressed){
@@ -107,14 +123,32 @@ namespace {
 bool has(const std::vector<std::string> &v,const std::string &id){return std::find(v.begin(),v.end(),id)!=v.end();}
 void removeId(std::vector<std::string> &v,const std::string &id){v.erase(std::remove(v.begin(),v.end(),id),v.end());}
 }
+bool LayerPlayer::automaticFor(const Model &m,const Layer &l)const{
+    const bool emotion=activeEmotion==l.emotionId&&(l.emotionId.empty()||std::any_of(m.submodels.begin(),m.submodels.end(),[&](const auto &s){return s.id==l.emotionId;}));
+    const bool volume=activeDb>=l.minDb&&activeDb<=l.maxDb;
+    switch(l.trigger){
+    case LayerTrigger::Emotion:return emotion;
+    case LayerTrigger::Volume:return volume;
+    case LayerTrigger::Both:return emotion&&volume;
+    default:return false;
+    }
+}
+bool LayerPlayer::isVisible(const Layer &l)const{
+    if(has(held,l.id))return true;
+    if(l.trigger==LayerTrigger::Manual)return has(selected,l.id);
+    auto it=overrides.find(l.id);if(it!=overrides.end())return it->second;
+    auto state=automatic.find(l.id);return state!=automatic.end()&&state->second;
+}
 void LayerPlayer::bind(const Model &old,const Model &m){
-    if(old.id!=m.id){selected.clear();held.clear();}
-    // Изменённое значение по умолчанию применяем при сохранении; прочие переключения оставляем.
+    if(old.id!=m.id){selected.clear();held.clear();activeEmotion.clear();activeDb=-60;}
+    // On save/model switch reevaluate automation; manual selections survive ordinary edits.
+    automatic.clear();overrides.clear();
     for(const auto &l:m.layers){
         auto it=old.id==m.id?std::find_if(old.layers.begin(),old.layers.end(),[&](const auto &x){return x.id==l.id;}):old.layers.end();
-        if(it==old.layers.end()||it->enabled!=l.enabled){
-            removeId(selected,l.id);if(l.enabled)selected.push_back(l.id);
+        if(it==old.layers.end()||it->enabled!=l.enabled||it->trigger!=l.trigger){
+            removeId(selected,l.id);if(l.enabled&&l.trigger==LayerTrigger::Manual)selected.push_back(l.id);
         }
+        if(l.trigger!=LayerTrigger::Manual)automatic[l.id]=automaticFor(m,l);
     }
     auto missing=[&](const std::string &id){return std::none_of(m.layers.begin(),m.layers.end(),[&](const auto &l){return l.id==id;});};
     selected.erase(std::remove_if(selected.begin(),selected.end(),missing),selected.end());
@@ -124,16 +158,32 @@ void LayerPlayer::bind(const Model &old,const Model &m){
 void LayerPlayer::rebuild(const Model &m){
     std::vector<Item> next;
     for(size_t i=0;i<m.layers.size();++i){
-        const auto &l=m.layers[i];if(!has(selected,l.id)&&!has(held,l.id))continue;
+        const auto &l=m.layers[i];if(!isVisible(l))continue;
         auto it=std::find_if(items.begin(),items.end(),[i](const auto &x){return x.index==i;});
         if(it!=items.end())next.push_back(std::move(*it));
         else {Item item{i,{}, {}};item.image=item.playback.advance(l.animation,l.image,0,true);next.push_back(std::move(item));}
     }
     items=std::move(next);
 }
+void LayerPlayer::updateContext(const Model &m,const std::string &emotion,int db){
+    if(activeEmotion==emotion&&activeDb==db)return;
+    activeEmotion=emotion;activeDb=db;
+    bool changed=false;
+    for(const auto &l:m.layers){
+        if(l.trigger==LayerTrigger::Manual)continue;
+        auto &previous=automatic[l.id];const bool next=automaticFor(m,l);
+        if(next!=previous){previous=next;overrides.erase(l.id);changed=true;}
+    }
+    if(changed)rebuild(m);
+}
 void LayerPlayer::toggle(const Model &m,const std::string &id){
-    if(std::none_of(m.layers.begin(),m.layers.end(),[&](const auto &l){return l.id==id;}))return;
-    if(has(selected,id))removeId(selected,id);else selected.push_back(id);
+    const auto it=std::find_if(m.layers.begin(),m.layers.end(),[&](const auto &l){return l.id==id;});
+    if(it==m.layers.end())return;
+    if(it->trigger!=LayerTrigger::Manual){
+        const auto override=overrides.find(id);
+        const bool current=override==overrides.end()?automatic[id]:override->second;
+        overrides[id]=!current;
+    }else if(has(selected,id))removeId(selected,id);else selected.push_back(id);
     rebuild(m);
 }
 void LayerPlayer::hold(const Model &m,const std::string &id,bool pressed){
@@ -144,9 +194,27 @@ void LayerPlayer::hold(const Model &m,const std::string &id,bool pressed){
 void LayerPlayer::step(const Model &m,double dt){
     for(auto &item:items){const auto &l=m.layers[item.index];if(!l.animation.empty())item.image=item.playback.advance(l.animation,l.image,dt,true);}
 }
+const Level &State::baseLevel(const VoiceProfile &m)const{
+    const auto &l=m.levels[active];return l.image.empty()&&l.animation.empty()?m.levels.front():l;
+}
+void State::shuffleVariations(const Level &l){
+    const auto previous=variationOrder.empty()?size_t(-1):variationOrder.back();
+    variationOrder.clear();
+    if(l.variations.empty()||l.image.empty())return;
+    variationOrder.push_back(0);
+    for(size_t i=0;i<l.variations.size();++i){
+        const auto &v=l.variations[i];
+        if(!v.empty()&&v!=l.image&&std::find(l.variations.begin(),l.variations.begin()+i,v)==l.variations.begin()+i)variationOrder.push_back(i+1);
+    }
+    if(variationOrder.size()<2){variationOrder.clear();return;}
+    std::shuffle(variationOrder.begin(),variationOrder.end(),rng);
+    if(variationOrder.front()==previous)std::swap(variationOrder.front(),variationOrder[std::uniform_int_distribution<size_t>(1,variationOrder.size()-1)(rng)]);
+    variationPosition=0;
+}
 void State::enter(const VoiceProfile &m,size_t level){
-    active=level;idleIndex=-1;idleLeft=0;manual=false;lowerFor=0;
+    active=level;idleIndex=-1;idleLeft=0;manual=false;idleStarted=false;lowerFor=0;
     basePlayback.reset();idlePlayback.reset();
+    variationOrder.clear();variationPosition=0;variationElapsed=0;shuffleVariations(baseLevel(m));
     timers.clear();candidates.clear();groupLeft=0;
     const auto &l=m.levels[level];
     for(size_t j=0;j<l.idle.size();++j){
@@ -224,8 +292,22 @@ Frame State::step(const VoiceProfile &m, double db, double dt) {
         // Новый IDLE всегда начинается с кадра 0, в том числе после завершения предыдущего.
         f.image=idlePlayback.advance(i.animation,i.image,idleStarted?0:dt,false);idleStarted=false;
     }else{
-        const auto &l=(level.image.empty()&&level.animation.empty())?m.levels.front():level;
-        f.image=basePlayback.advance(l.animation,l.image,same&&!wasIdle?dt:0,true);
+        const auto &l=baseLevel(m);
+        const auto advance=same&&!wasIdle?dt:0.;
+        double clipDt=advance;
+        if(!variationOrder.empty()){
+            variationElapsed+=advance;
+            if(variationElapsed+1e-9>=variationSeconds){
+                // Show every variant, even if a frame stalls; no catch-up skipping.
+                variationElapsed=std::max(0.,variationElapsed-variationSeconds);
+                if(variationElapsed>=variationSeconds)variationElapsed=std::fmod(variationElapsed,variationSeconds);
+                if(++variationPosition>=variationOrder.size())shuffleVariations(l);
+                basePlayback.reset();clipDt=0;
+            }
+            const auto variant=variationOrder[variationPosition];
+            if(variant)f.image=l.variations[variant-1];
+            else f.image=basePlayback.advance(l.animation,l.image,clipDt,true);
+        }else f.image=basePlayback.advance(l.animation,l.image,clipDt,true);
     }
     clock += dt;
     const auto &e=m.effects;

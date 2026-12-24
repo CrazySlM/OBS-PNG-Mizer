@@ -4,12 +4,49 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * 1'
 permissions:
   contents: read
 concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  compatibility-targets:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - name: Select baseline, previous stable and new OBS releases
+        id: targets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json, os, re, subprocess
+          baseline = "33.0.3"
+          older = "32.2.2"
+          targets = [{"obs": baseline, "experimental": False}, {"obs": older, "experimental": False}]
+          seen = {baseline, older}
+          releases = json.loads(subprocess.check_output(
+              ["gh", "api", "repos/obsproject/obs-studio/releases?per_page=50"], text=True))
+          def version(tag):
+              m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-(?:beta|rc)\d+)?", tag)
+              return tuple(map(int, m.groups())) if m else (-1, -1, -1)
+          stable = next((r for r in releases if not r["draft"] and not r["prerelease"]
+                         and version(r["tag_name"])[0] >= 0), None)
+          latest = stable["tag_name"] if stable else baseline
+          if latest not in seen:
+              targets.append({"obs": latest, "experimental": False})
+              seen.add(latest)
+          preview = next((r for r in releases if not r["draft"] and r["prerelease"]
+                          and version(r["tag_name"]) > version(latest)), None)
+          if preview and preview["tag_name"] not in seen:
+              targets.append({"obs": preview["tag_name"], "experimental": True})
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("matrix=" + json.dumps({"include": targets}, separators=(",", ":")), file=output)
+          print(targets)
+          PY
   core-tests:
     runs-on: ubuntu-latest
     steps:
@@ -20,7 +57,12 @@ jobs:
           cmake --build build-core --parallel
           ctest --test-dir build-core --output-on-failure
   windows:
-    needs: core-tests
+    needs: [core-tests, compatibility-targets]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.compatibility-targets.outputs.matrix) }}
+    name: Windows / OBS ${{ matrix.obs }}
+    continue-on-error: ${{ matrix.experimental }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -29,7 +71,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: obsproject/obs-studio
-          ref: '33.0.3'
+          ref: ${{ matrix.obs }}
           path: obs-sdk-source
           persist-credentials: false
       - name: Cache OBS SDK
@@ -39,12 +81,12 @@ jobs:
           path: |
             obs-sdk
             obs-sdk-source/.deps
-          key: obs-sdk-33.0.3-win-x64-v143-14.44-v1
+          key: obs-sdk-${{ matrix.obs }}-win-x64-v143-14.44-v1
       - name: Configure OBS SDK (no plugins or UI)
         if: steps.sdk-cache.outputs.cache-hit != 'true' 
         shell: pwsh
         run: |
-          cmake -S obs-sdk-source -B obs-sdk-build -G "Visual Studio 18 2026" -A "x64,version=10.0.26100.0" -T "v143,version=14.44" "-DENABLE_PLUGINS=OFF" "-DENABLE_FRONTEND=OFF" "-DENABLE_BROWSER=OFF" "-DENABLE_SCRIPTING=OFF" "-DOBS_VERSION_OVERRIDE=33.0.3"
+          cmake -S obs-sdk-source -B obs-sdk-build -G "Visual Studio 18 2026" -A "x64,version=10.0.26100.0" -T "v143,version=14.44" "-DENABLE_PLUGINS=OFF" "-DENABLE_FRONTEND=OFF" "-DENABLE_BROWSER=OFF" "-DENABLE_SCRIPTING=OFF" "-DOBS_VERSION_OVERRIDE=${{ matrix.obs }}"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build and install OBS SDK
         if: steps.sdk-cache.outputs.cache-hit != 'true'
@@ -78,13 +120,13 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item docs/INSTALL.md package/INSTALL.md
           Copy-Item docs/INSTALL.en.md package/INSTALL.en.md
-          Compress-Archive -Path package/* -DestinationPath OBS-PNG-Mizer-v0.10.0-windows-x64.zip
+          Compress-Archive -Path package/* -DestinationPath OBS-PNG-Mizer-v1.0.0-obs-${{ matrix.obs }}-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: OBS-PNG-Mizer-v0.10.0-windows-x64
-          path: OBS-PNG-Mizer-v0.10.0-windows-x64.zip
+          name: OBS-PNG-Mizer-v1.0.0-obs-${{ matrix.obs }}-windows-x64
+          path: OBS-PNG-Mizer-v1.0.0-obs-${{ matrix.obs }}-windows-x64.zip
           if-no-files-found: error
-  publish-v0100:
+  publish-v100:
     # Публикация согласованного тестового релиза только из main после успешной сборки.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: windows
@@ -97,7 +139,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: OBS-PNG-Mizer-v0.10.0-windows-x64
+          name: OBS-PNG-Mizer-v1.0.0-obs-33.0.3-windows-x64
           path: dist
       - name: Validate package and publish pre-release
         env:
@@ -105,7 +147,7 @@ jobs:
         run: |
           python - <<'PY'
           import struct, zipfile
-          with zipfile.ZipFile("dist/OBS-PNG-Mizer-v0.10.0-windows-x64.zip") as package:
+          with zipfile.ZipFile("dist/OBS-PNG-Mizer-v1.0.0-obs-33.0.3-windows-x64.zip") as package:
               assert package.testzip() is None
               dll = package.read("obs-plugins/64bit/obs-png-mizer.dll")
               offset = struct.unpack_from("<I", dll, 60)[0]
@@ -113,9 +155,9 @@ jobs:
               assert struct.unpack_from("<H", dll, offset+4)[0] == 0x8664
               assert "source.zip" in package.namelist()
           PY
-          if gh release view v0.10.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view v1.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; not overwriting published artifacts."
           else
-            gh release create v0.10.0 dist/OBS-PNG-Mizer-v0.10.0-windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "OBS-PNG-Mizer v0.10.0" --notes-file docs/RELEASE-0.10.0.md
+            gh release create v1.0.0 dist/OBS-PNG-Mizer-v1.0.0-obs-33.0.3-windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "OBS-PNG-Mizer v1.0.0" --notes-file docs/RELEASE-1.0.0.md
           fi
-          gh release view v0.10.0 --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,tagName,assets
+          gh release view v1.0.0 --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,tagName,assets
