@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 cmake_minimum_required(VERSION 3.28)
-project(obs-png-mizer VERSION 1.2.1 LANGUAGES CXX)
+project(obs-png-mizer VERSION 1.3.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(MIZER_BUILD_PLUGIN "Build the OBS module" ON)
@@ -42,3 +42,4 @@ if(MIZER_BUILD_PLUGIN)
   install(TARGETS obs-png-mizer RUNTIME DESTINATION obs-plugins/64bit LIBRARY DESTINATION obs-plugins/64bit)
   install(FILES LICENSE AUTHORS.md README.md README.ru.md DESTINATION data/obs-plugins/obs-png-mizer)
 endif()
+
