@@ -183,5 +183,37 @@ int main(){
     rules.updateContext(voices,"rage",-60);assert(rules.visible().empty());
     rules.updateContext(voices,"rage",-30);assert(rules.visible().size()==2); // condition changed, override cleared
     rules.updateContext(voices,"",-60);assert(rules.visible().size()==1&&rules.visible()[0].index==1);
+    {
+        Model m;m.id="test";m.smooth=0;m.release=0;
+        m.levels={{-60,"a",{}},{-30,"b",{}}};m.levels[1].variations={"c","d"};
+        State v(7);v.setOnEntry(true);v.reset(m);std::set<std::string> seen;
+        for(int i=0;i<30;++i){
+            v.step(m,-60,.1);auto first=v.step(m,-20,.1).image;seen.insert(first);
+            for(int k=0;k<10;++k)assert(v.step(m,-20,.15).image==first);
+        }
+        assert(seen.size()==3);
+        Layer l;l.id="a";l.image="base";l.enabled=true;l.restricted=true;
+        l.markers={-60,-30};l.poses[-30]={5,6,.75,15};
+        LayerIdle e;e.minSeconds=e.maxSeconds=.1;e.duration=.2;e.image="event";
+        l.events.push_back(e);m.layers.push_back(l);
+        l.id="b";l.enabled=false;l.events[0].reveal=true;l.events[0].keep=false;
+        l.events[0].animation={{"event",.1},{"end",.1}};m.layers.push_back(l);
+        LayerPlayer p;p.bind({},m);assert(p.visible().size()==1);
+        p.step(m,.1);assert(p.visible().size()==2&&p.visible()[0].image=="event");
+        p.step(m,.11);assert(p.visible()[1].image=="end");
+        p.updateContext(m,"",-30);assert(p.visible().size()==1&&p.visible()[0].image=="event");
+        p.step(m,.09);assert(p.visible()[0].image=="base");
+        p.updateContext(m,"",-10);p.hold(m,"a",true);p.step(m,.2);assert(p.visible().empty());
+        assert(moveMarker(m,nullptr,1,-28)==1&&m.layers[0].pose(-28).x==5&&!m.layers[0].allows(-30));
+        assert(m.layers[0].allows(-28)&&m.layers[0].pose(-60).x==0);
+        assert(imageFiles(m).size()==7);
+        m.layers.resize(1);auto &events=m.layers.front().events;
+        events[0].duration=.01;events[0].minSeconds=events[0].maxSeconds=.01;
+        auto second=events.front();second.image="second";events.push_back(second);
+        LayerPlayer simultaneous;simultaneous.bind({},m);
+        simultaneous.step(m,.05);assert(simultaneous.visible()[0].image=="event");
+        simultaneous.step(m,.05);assert(simultaneous.visible()[0].image=="base");
+        simultaneous.step(m,.05);assert(simultaneous.visible()[0].image=="second");
+    }
     std::cout<<"state tests passed\n";
 }

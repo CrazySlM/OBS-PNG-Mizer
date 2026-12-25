@@ -13,12 +13,13 @@
 namespace mizer {
 class Engine {
 public:
-    struct PreviewLayer { QImage image; double x,y,scale,angle; bool behind; };
+    struct PreviewLayer { QImage image; double x,y,scale,angle; bool behind,shake,breath,sway; };
     struct Preview { QImage image; Frame frame; size_t textures=0; bool loading=false; int width=512,height=512; std::vector<PreviewLayer> layers; };
     Engine();
     ~Engine();
     void setModel(Model model, QString imagesDir);
     void applyAudioSettings(const Model &draft); // Live audio-only, rolled back on discard.
+    void setOnEntry(bool on);
     void setVariationMs(int ms);
     void triggerEmotion(const std::string &modelId,const std::string &emotionId);
     void holdSubmodel(const std::string &modelId,const std::string &id,bool pressed);
@@ -59,6 +60,9 @@ private:
     LayerPlayer layerPlayer;
     VoiceProfile profile;
     State state;
+    int globalMs=defaultVariationMs;
+    bool globalEntry=false;
+    void configureVariations();
     Frame frame;
     double elapsed=0;
     obs_volmeter_t *meter=nullptr;

@@ -23,6 +23,14 @@ int moveMarker(Model &m,Submodel *sub,size_t index,int db){
     if(sub)sub->inheritMarkers=false; // Первое изменение создаёт свой набор меток.
     const int previous=levels[index].db;
     // Перемещаем весь Level, включая PNG и таймеры. Ничего не меняем у соседей.
+    const bool shared=std::any_of(m.submodels.begin(),m.submodels.end(),[&](const auto &s){
+        return &s!=sub&&!s.inheritMarkers&&at(s.levels,previous);
+    })||(sub&&at(m.levels,previous));
+    for(auto &layer:m.layers){
+        if(layer.markers.count(previous))layer.markers.insert(db);
+        if(layer.poses.count(previous))layer.poses.emplace(db,layer.poses.at(previous));
+        if(!shared){layer.markers.erase(previous);layer.poses.erase(previous);}
+    }
     levels[index].db=db;
     std::sort(levels.begin(),levels.end(),[](const Level &a,const Level &b){return a.db<b.db;});
     if(!sub)for(auto &child:m.submodels)if(child.inheritMarkers){
@@ -69,7 +77,7 @@ std::vector<std::string> imageFiles(const Model &m){
     auto clip=[&](const Animation &a){for(const auto &f:a)add(f.image);};
     auto scan=[&](const VoiceProfile &p){for(const auto &l:p.levels){add(l.image);clip(l.animation);for(const auto &v:l.variations)add(v);for(const auto &i:l.idle){add(i.image);clip(i.animation);}}};
     scan(m);for(const auto &s:m.submodels){scan(s);add(s.defaultImage);}
-    for(const auto &l:m.layers){add(l.image);clip(l.animation);}
+    for(const auto &l:m.layers){add(l.image);clip(l.animation);for(const auto &e:l.events){add(e.image);clip(e.animation);}}
     std::sort(result.begin(),result.end());result.erase(std::unique(result.begin(),result.end()),result.end());return result;
 }
 bool copyAudioSettings(Model &target,const Model &source){
@@ -153,12 +161,19 @@ void LayerPlayer::bind(const Model &old,const Model &m){
     auto missing=[&](const std::string &id){return std::none_of(m.layers.begin(),m.layers.end(),[&](const auto &l){return l.id==id;});};
     selected.erase(std::remove_if(selected.begin(),selected.end(),missing),selected.end());
     held.erase(std::remove_if(held.begin(),held.end(),missing),held.end());
+    tracks.clear();
+    for(size_t i=0;i<m.layers.size();++i)
+        if(!m.layers[i].events.empty())initTrack(tracks[i],m.layers[i]);
     items.clear();rebuild(m);
 }
 void LayerPlayer::rebuild(const Model &m){
     std::vector<Item> next;
     for(size_t i=0;i<m.layers.size();++i){
-        const auto &l=m.layers[i];if(!isVisible(l))continue;
+        const auto &l=m.layers[i];
+        if(!l.allows(activeDb))continue;
+        auto t=tracks.find(i);
+        if(!isVisible(l)&&(t==tracks.end()||t->second.playing<0||
+            !l.events[size_t(t->second.playing)].reveal))continue;
         auto it=std::find_if(items.begin(),items.end(),[i](const auto &x){return x.index==i;});
         if(it!=items.end())next.push_back(std::move(*it));
         else {Item item{i,{}, {}};item.image=item.playback.advance(l.animation,l.image,0,true);next.push_back(std::move(item));}
@@ -167,12 +182,19 @@ void LayerPlayer::rebuild(const Model &m){
 }
 void LayerPlayer::updateContext(const Model &m,const std::string &emotion,int db){
     if(activeEmotion==emotion&&activeDb==db)return;
+    const bool moved=activeDb!=db;
     activeEmotion=emotion;activeDb=db;
-    bool changed=false;
+    bool changed=moved;
     for(const auto &l:m.layers){
         if(l.trigger==LayerTrigger::Manual)continue;
         auto &previous=automatic[l.id];const bool next=automaticFor(m,l);
         if(next!=previous){previous=next;overrides.erase(l.id);changed=true;}
+    }
+    for(auto &[i,t]:tracks){
+        const auto &l=m.layers[i];
+        if(!l.allows(db)||(t.playing>=0&&moved&&!l.events[size_t(t.playing)].keep)){
+            initTrack(t,l);changed=true;
+        }
     }
     if(changed)rebuild(m);
 }
@@ -191,8 +213,52 @@ void LayerPlayer::hold(const Model &m,const std::string &id,bool pressed){
     if(pressed){if(has(held,id))return;held.push_back(id);}else removeId(held,id);
     rebuild(m);
 }
+double LayerPlayer::delay(const LayerIdle &e){
+    return std::uniform_real_distribution<double>(e.minSeconds,e.maxSeconds)(random);
+}
+void LayerPlayer::initTrack(Track &t,const Layer &l){
+    t=Track{};
+    for(const auto &e:l.events)t.waits.push_back(delay(e));
+}
 void LayerPlayer::step(const Model &m,double dt){
-    for(auto &item:items){const auto &l=m.layers[item.index];if(!l.animation.empty())item.image=item.playback.advance(l.animation,l.image,dt,true);}
+    bool changed=false;
+    for(auto &[index,t]:tracks){
+        const auto &l=m.layers[index];
+        if(!l.allows(activeDb))continue;
+        const bool shown=isVisible(l);
+        if(t.playing>=0){
+            const auto &e=l.events[size_t(t.playing)];
+            if((!shown&&!e.reveal)||(t.left-=dt)<=1e-9){
+                t.waits[size_t(t.playing)]=delay(e);
+                t.playing=-1;changed=true;
+            }else t.image=t.clip.advance(e.animation,e.image,dt,false);
+            continue;
+        }
+        // Events on one layer take turns. Other layers run independently.
+        for(size_t j=0;j<l.events.size();++j){
+            const auto &e=l.events[j];
+            if(e.enabled&&e.chance&&(shown||e.reveal))t.waits[j]-=dt;
+        }
+        // Rotate priority so equal, short intervals cannot starve later events.
+        for(size_t k=0;k<l.events.size();++k){
+            const size_t j=(t.next+k)%l.events.size();
+            const auto &e=l.events[j];
+            if((!shown&&!e.reveal)||t.waits[j]>1e-9)continue;
+            if(std::uniform_int_distribution<int>(1,100)(random)>e.chance){
+                t.waits[j]=delay(e);continue;
+            }
+            t.next=j+1;t.playing=int(j);t.left=e.animation.empty()?e.duration:animationDuration(e.animation);
+            t.clip.reset();t.image=t.clip.advance(e.animation,e.image,0,false);
+            changed=true;break;
+        }
+    }
+    if(changed)rebuild(m);
+    for(auto &item:items){
+        const auto &l=m.layers[item.index];
+        auto it=tracks.find(item.index);
+        if(it!=tracks.end()&&it->second.playing>=0)item.image=it->second.image;
+        else item.image=item.playback.advance(l.animation,l.image,dt,true);
+    }
 }
 const Level &State::baseLevel(const VoiceProfile &m)const{
     const auto &l=m.levels[active];return l.image.empty()&&l.animation.empty()?m.levels.front():l;
@@ -296,8 +362,8 @@ Frame State::step(const VoiceProfile &m, double db, double dt) {
         const auto advance=same&&!wasIdle?dt:0.;
         double clipDt=advance;
         if(!variationOrder.empty()){
-            variationElapsed+=advance;
-            if(variationElapsed+1e-9>=variationSeconds){
+            if(!onEntry)variationElapsed+=advance;
+            if(!onEntry&&variationElapsed+1e-9>=variationSeconds){
                 // Show every variant, even if a frame stalls; no catch-up skipping.
                 variationElapsed=std::max(0.,variationElapsed-variationSeconds);
                 if(variationElapsed>=variationSeconds)variationElapsed=std::fmod(variationElapsed,variationSeconds);

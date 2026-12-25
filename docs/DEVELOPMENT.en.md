@@ -46,3 +46,13 @@ Qt decodes GIF once on import, saving timed PNG frames in schema 6. Engine prelo
 - levels[].variations holds extra unique PNGs; the base image/clip is the first logical variant. Shuffle on marker entry and at cycle boundaries only. Idle pauses cycling. Global variationMs (40–5000, default 150) is stored in settings.json.
 - Layers store trigger (0 manual, 1 emotion, 2 volume, 3 both), emotionId (empty = base), and inclusive minDb/maxDb matching the active marker. Toggle overrides until the condition changes; hold shows temporarily. Old layers remain manual. Schema 8.
 - CI builds separate SDK/Qt targets for OBS 32.2.2, 33.0.3, latest stable and a newer pre-release if available, with weekly checks. The release binary targets 33.0.3; Actions artifacts and compile tests do not prove actual OBS runtime compatibility.
+
+
+## 1.2.0
+
+- Restrict layers to selected markers, override placement per marker and independently inherit shake, breathing and sway.
+- Layer idle events support independent timers, probability, stills, frame sequences, temporary reveal and continuation across allowed markers.
+- Timer or marker-entry variations with separately inherited model mode and interval. Save model edits before export.
+- Wheel-safe tabs, updated FAQ and AI prompt. Import schemas 4–9, export schema 9. Back up before upgrading and test off-stream.
+
+Compatibility policy: preserve imports from 1.0.0 onwards. Keep the independent schema 8 package fixture and add regression coverage for each format change. Full-canvas textures preserve alignment and instantaneous access. Cropping accessories would require storing the original pivot and margins. Defer that change until memory profiling in 1.3.
