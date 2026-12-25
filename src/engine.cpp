@@ -73,7 +73,7 @@ void Engine::refreshProfile(){
     state.reset(profile);
     const auto stamp=lastAudio.load(std::memory_order_acquire),now=os_gettime_ns();
     const float db=stamp&&now>=stamp&&now-stamp<250000000ULL?peak.load():-60;
-    frame=state.step(profile,db,0);frame.emotionId=selection.active();updateLayerContext();
+    frame=state.step(profile,testDb.load()>=-60?testDb.load():db,0);frame.emotionId=selection.active();updateLayerContext();
 }
 void Engine::updateLayerContext(){
     layerPlayer.updateContext(current.model,frame.emotionId,profile.levels[frame.level].db);
@@ -206,7 +206,7 @@ void Engine::processLoad(){
                     gpu.reset(raw,gs_texture_destroy);slot=gpu;
                 }
             }
-            if(gpu)staging.emplace(it->first,Texture{gpu,img.scaled(512,512,Qt::KeepAspectRatio,Qt::FastTransformation)});
+            if(gpu)staging.emplace(it->first,Texture{gpu,testDb.load()>=-60?img.scaled(512,512,Qt::KeepAspectRatio,Qt::FastTransformation):QImage{}});
             else blog(LOG_WARNING,"[OBS-PNG-Mizer] Texture allocation failed");
             uploading->images.erase(it);
         }
@@ -220,7 +220,7 @@ void Engine::processLoad(){
     startDecode();
 }
 void Engine::tick(float seconds){
-    if(!previewOpen.load()&&visible.load()<=0)return;
+    if(!previewOpen.load()&&visible.load()<=0){signalDb=-60;return;}
     bool gpuWork=false;
     {
         std::lock_guard guard(mutex);
@@ -241,7 +241,7 @@ void Engine::tick(float seconds){
             const uint64_t stamp=lastAudio.load(std::memory_order_acquire);
             const uint64_t now=os_gettime_ns();
             const float db=stamp&&now>=stamp&&now-stamp<250000000ULL?peak.load():-60;
-            const int test=testDb.load();frame=state.step(profile,test>=-60?test:db,elapsed);frame.emotionId=selection.active();updateLayerContext();layerPlayer.step(current.model,elapsed);elapsed=0;
+            signalDb=int(db);const int test=testDb.load();frame=state.step(profile,test>=-60?test:db,elapsed);frame.emotionId=selection.active();updateLayerContext();layerPlayer.step(current.model,elapsed);elapsed=0;
         }
     }else elapsed=0;
 }

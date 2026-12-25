@@ -47,6 +47,7 @@ option(MIZER_EDITOR_CAPTURE "Run isolated editor smoke test and save screenshot"
 if(MIZER_EDITOR_CAPTURE)
   find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
   add_executable(editor-capture tests/screen/editor.cpp src/window.cpp src/animation_dialog.cpp src/store.cpp)
+  target_compile_definitions(editor-capture PRIVATE MIZER_CAPTURE)
   target_include_directories(editor-capture PRIVATE tests/screen)
   target_link_libraries(editor-capture PRIVATE mizer-state Qt6::Widgets)
 endif()

@@ -33,6 +33,7 @@ public:
     std::string activeEmotion();
     uint32_t width() const { return uint32_t(dimensions.load(std::memory_order_relaxed)>>32); }
     uint32_t height() const { return uint32_t(dimensions.load(std::memory_order_relaxed)); }
+    std::atomic<int> signalDb{-60};
     std::atomic<int> testDb{-61};
     std::atomic<int> visible{0};
     std::atomic<bool> previewOpen{false};
