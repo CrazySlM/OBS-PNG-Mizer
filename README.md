@@ -8,6 +8,13 @@ A lightweight native PNGTuber plugin for OBS Studio, designed for streaming game
 
 **Create an import-ready model with AI:** copy the [ready-to-use AI prompt](AI-PROMPT.md) into ChatGPT, Claude or another assistant along with your character reference.
 
+## 1.2.0 (pre-release)
+
+- Restrict layers to selected markers, override placement per marker and independently inherit shake, breathing and sway.
+- Layer idle events support independent timers, probability, stills, frame sequences, temporary reveal and continuation across allowed markers.
+- Timer or marker-entry variations with separately inherited model mode and interval. Save model edits before export.
+- Wheel-safe tabs, updated FAQ and AI prompt. Import schemas 4–9, export schema 9. Back up before upgrading and test off-stream.
+
 ## Features
 
 - Any number of unique voice thresholds between −59 and 0 dB; silence is the permanent −60 dB state. Assign a separate PNG to each state.

@@ -4,6 +4,7 @@
 #include <QTemporaryDir>
 #include <QCoreApplication>
 #include <QFile>
+#include <QDataStream>
 #include <QDir>
 #include <cassert>
 #include <iostream>
@@ -47,6 +48,10 @@ int main(int argc,char **argv){
     assert(store.save(model));
     mizer::Layer layer;layer.id="layer";layer.name="Hat";layer.image=anim.front().image;layer.animation=anim;layer.x=12;layer.y=-14;layer.scale=.8;layer.angle=5;layer.behind=true;layer.enabled=true;
     layer.trigger=mizer::LayerTrigger::Both;layer.emotionId="rage";layer.minDb=-30;layer.maxDb=-10;
+    layer.restricted=true;layer.markers={-30};layer.followShake=false;layer.followSway=false;
+    layer.poses[-30]={4,5,.7,8};model.variationMode=1;model.variationMs=230;
+    mizer::LayerIdle ev;ev.image=store.importPng(model,png);ev.reveal=true;ev.keep=false;
+    ev.animation={{ev.image,.15},{anim.front().image,.22}};layer.events.push_back(ev);
     model.layers.push_back(layer);model.audioUuid="individual";
     const auto extra=store.importPng(model,png);assert(!extra.empty());
     model.levels[0].variations={extra};assert(store.save(model));
@@ -61,6 +66,11 @@ int main(int argc,char **argv){
     mizer::Model imported;assert(store.importModel(package,imported));
     assert(imported.audioUuid=="local-mic"&&imported.layers.size()==1);
     const auto &restored=imported.layers.front();assert(restored.id=="layer"&&restored.name=="Hat"&&restored.animation.size()==2&&restored.x==12&&restored.y==-14&&restored.scale==.8&&restored.angle==5&&restored.behind&&restored.enabled);
+    assert(imported.variationMode==1&&imported.variationMs==230);
+    assert(restored.restricted&&restored.markers==layer.markers&&restored.pose(-30).x==4);
+    assert(!restored.followShake&&!restored.followSway&&restored.followBreath);
+    assert(restored.events.size()==1&&restored.events[0].reveal&&!restored.events[0].keep);
+    assert(restored.events[0].animation.size()==2&&QFile::exists(store.imagePath(imported,ev.image)));
     assert(restored.trigger==mizer::LayerTrigger::Both&&restored.emotionId=="rage"&&restored.minDb==-30&&restored.maxDb==-10);
     assert(imported.levels[0].variations==model.levels[0].variations&&QFile::exists(store.imagePath(imported,extra)));
     assert(imported.id!=model.id&&imported.width==1024&&imported.submodels.size()==1);
@@ -94,6 +104,20 @@ int main(int argc,char **argv){
         assert(resolved.smooth==0&&resolved.release==.4&&resolved.effects.breath&&!resolved.effects.shake);
     }
     assert(found);
+    // Independent 1.0 fixture: never use the current serializer to generate legacy JSON.
+    {
+        QFile legacy(tmp.path()+"/legacy.pngmizer");assert(legacy.open(QIODevice::WriteOnly));
+        QByteArray json=R"({"schema":8,"name":"1.0","levels":[{"db":-60,"image":"a.png","variations":["b.png"]}],"layers":[{"id":"old","image":"a.png","enabled":true}]})";
+        QFile pixels(png);assert(pixels.open(QIODevice::ReadOnly));auto bytes=pixels.readAll();
+        legacy.write("MIZERPK1",8);QDataStream stream(&legacy);stream<<quint64(json.size());legacy.write(json);
+        for(int i=0;i<2;++i){stream<<quint64(bytes.size());legacy.write(bytes);}legacy.close();
+        mizer::Model oldModel;assert(store.importModel(legacy.fileName(),oldModel));
+        assert(oldModel.variationMode==-1&&oldModel.variationMs==0&&oldModel.levels[0].variations.size()==1);
+        auto &l=oldModel.layers.at(0);assert(l.followShake&&l.followBreath&&l.followSway&&!l.restricted&&l.events.empty());
+        assert(store.exportModel(oldModel,tmp.path()+"/migrated.pngmizer"));
+        mizer::Model round;assert(store.importModel(tmp.path()+"/migrated.pngmizer",round));
+        round.id=oldModel.id;assert(store.equivalent(round,oldModel));
+    }
     // Schema 7 models have no automatic rules or variations, preserving manual behavior.
     auto v7=store.create("Schema7");assert(store.save(v7));
     QFile prior(store.directory(v7)+"/model.json");assert(prior.open(QIODevice::WriteOnly|QIODevice::Truncate));

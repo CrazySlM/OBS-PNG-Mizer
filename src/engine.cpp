@@ -49,6 +49,7 @@ void Engine::reconnectAudio(){
 }
 void Engine::refreshProfile(){
     profile=resolveProfile(current.model,selection.active());
+    configureVariations();
     state.reset(profile);
     const auto stamp=lastAudio.load(std::memory_order_acquire),now=os_gettime_ns();
     const float db=stamp&&now>=stamp&&now-stamp<250000000ULL?peak.load():-60;
@@ -57,8 +58,16 @@ void Engine::refreshProfile(){
 void Engine::updateLayerContext(){
     layerPlayer.updateContext(current.model,frame.emotionId,profile.levels[frame.level].db);
 }
+void Engine::configureVariations(){
+    const auto &m=current.model;
+    state.setOnEntry(m.variationMode<0?globalEntry:m.variationMode==1);
+    state.setVariationMs(m.variationMs?m.variationMs:globalMs);
+}
+void Engine::setOnEntry(bool on){
+    std::lock_guard guard(mutex);globalEntry=on;configureVariations();
+}
 void Engine::setVariationMs(int ms){
-    std::lock_guard guard(mutex);state.setVariationMs(ms);
+    std::lock_guard guard(mutex);globalMs=ms;configureVariations();
 }
 void Engine::applyAudioSettings(const Model &draft){
     bool reconnect=false;
@@ -218,9 +227,11 @@ void Engine::render(gs_effect_t *effect){
     gs_enable_framebuffer_srgb(true);gs_blend_state_push();gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);
     gs_matrix_push();
     const float w=float(current.model.width),h=float(current.model.height);
-    gs_matrix_translate3f(float(w/2+frame.dx),float(h+frame.dy),0);
-    if(frame.angle!=0)gs_matrix_rotaa4f(0,0,1,float(frame.angle*3.141592653589793/180));
-    gs_matrix_scale3f(float(frame.scale),float(frame.scale),1);
+    auto motion=[&](bool shake,bool breath,bool sway){
+        gs_matrix_translate3f(float(w/2+(shake?frame.dx:0)),float(h+(shake?frame.dy:0)),0);
+        if(sway&&frame.angle!=0)gs_matrix_rotaa4f(0,0,1,float(frame.angle*3.141592653589793/180));
+        if(breath)gs_matrix_scale3f(float(frame.scale),float(frame.scale),1);
+    };
     auto draw=[&](const Texture &t){
         if(!t.gpu)return;
         gs_effect_set_texture_srgb(gs_effect_get_param_by_name(effect,"image"),t.gpu);
@@ -232,15 +243,17 @@ void Engine::render(gs_effect_t *effect){
             const auto &l=current.model.layers[item.index];if(l.behind!=behind)continue;
             const auto t=textures.find(item.image);if(t==textures.end())continue;
             gs_matrix_push();
-            gs_matrix_translate3f(float(l.x),float(l.y),0);
-            if(l.angle!=0)gs_matrix_rotaa4f(0,0,1,float(l.angle*3.141592653589793/180));
-            if(l.scale!=1)gs_matrix_scale3f(float(l.scale),float(l.scale),1);
+            motion(l.followShake,l.followBreath,l.followSway);
+            auto p=l.pose(profile.levels[frame.level].db);
+            gs_matrix_translate3f(float(p.x),float(p.y),0);
+            if(p.angle!=0)gs_matrix_rotaa4f(0,0,1,float(p.angle*3.141592653589793/180));
+            if(p.scale!=1)gs_matrix_scale3f(float(p.scale),float(p.scale),1);
             gs_matrix_translate3f(-w/2,-h,0);draw(t->second);gs_matrix_pop();
         }
     };
     layers(true);
     if(it!=textures.end()){
-        gs_matrix_push();gs_matrix_translate3f(-w/2,-h,0);draw(it->second);gs_matrix_pop();
+        gs_matrix_push();motion(true,true,true);gs_matrix_translate3f(-w/2,-h,0);draw(it->second);gs_matrix_pop();
     }
     layers(false);
     gs_matrix_pop();gs_blend_state_pop();gs_enable_framebuffer_srgb(srgb);
@@ -256,7 +269,8 @@ Engine::Preview Engine::preview(){
     Preview result{it==textures.end()?QImage{}:it->second.preview,frame,textures.size(),worker.valid()||uploading||started!=revision,current.model.width,current.model.height,{}};
     for(const auto &item:layerPlayer.visible()){
         const auto t=textures.find(item.image);if(t==textures.end())continue;
-        const auto &l=current.model.layers[item.index];result.layers.push_back({t->second.preview,l.x,l.y,l.scale,l.angle,l.behind});
+        const auto &l=current.model.layers[item.index];auto p=l.pose(profile.levels[frame.level].db);
+        result.layers.push_back({t->second.preview,p.x,p.y,p.scale,p.angle,l.behind,l.followShake,l.followBreath,l.followSway});
     }
     return result;
 }

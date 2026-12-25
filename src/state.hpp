@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <random>
 #include <map>
+#include <set>
 #include <vector>
 #include <string>
 
@@ -68,7 +69,18 @@ struct Submodel : VoiceProfile {
 };
 // Слой использует тот же холст и общую матрицу движения, что и аватар.
 enum class LayerTrigger { Manual, Emotion, Volume, Both };
+struct Pose { double x=0,y=0,scale=1,angle=0; };
+struct LayerIdle : Idle { bool reveal=false,keep=true; };
 struct Layer {
+    bool restricted=false,followShake=true,followBreath=true,followSway=true;
+    std::set<int> markers;
+    std::map<int,Pose> poses;
+    std::vector<LayerIdle> events;
+    bool allows(int db)const{return !restricted||markers.count(db);}
+    Pose pose(int db)const{
+        auto it=poses.find(db);
+        return it==poses.end()?Pose{x,y,scale,angle}:it->second;
+    }
     std::string id,name,image;
     Animation animation;
     double x=0,y=0,scale=1,angle=0;
@@ -78,6 +90,8 @@ struct Layer {
     int minDb=-60,maxDb=0; // Inclusive active threshold (not raw microphone peak).
 };
 struct Model : VoiceProfile {
+    int variationMode=-1,variationMs=0; // -1/0 inherit global mode/interval
+
     std::string id, name, audioUuid;
     int width=512, height=512;
     std::vector<Submodel> submodels;
@@ -124,6 +138,18 @@ public:
 private:
     std::vector<std::string> selected,held;
     std::vector<Item> items;
+    struct Track {
+        std::vector<double> waits;
+        int playing=-1;
+        double left=0;
+        Playback clip;
+        std::string image;
+    };
+    std::map<size_t,Track> tracks;
+    std::mt19937 random{std::random_device{}()};
+    double delay(const LayerIdle &e);
+    void initTrack(Track &t,const Layer &l);
+
     std::map<std::string,bool> automatic,overrides;
     std::string activeEmotion;
     int activeDb=-60;
@@ -138,6 +164,7 @@ public:
     void reset(const VoiceProfile &m);
     Frame step(const VoiceProfile &m, double db, double dt);
     bool triggerIdle(const VoiceProfile &m,size_t level,size_t index);
+    void setOnEntry(bool on){onEntry=on;}
     void setVariationMs(int ms){variationSeconds=std::clamp(ms,minVariationMs,maxVariationMs)/1000.;}
 private:
     double interval(double min,double max);
@@ -149,6 +176,7 @@ private:
     Playback basePlayback,idlePlayback;
     std::vector<size_t> variationOrder;
     size_t variationPosition=0;
+    bool onEntry=false;
     double variationElapsed=0,variationSeconds=defaultVariationMs/1000.;
     void shuffleVariations(const Level &l);
     const Level &baseLevel(const VoiceProfile &m) const;

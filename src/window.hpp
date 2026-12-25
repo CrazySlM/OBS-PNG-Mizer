@@ -64,6 +64,10 @@ private:
     QPushButton *saveButton;
     int index=0, mark=0, editSub=-1;
     QComboBox *modelBox,*audioBox,*defaultAudioBox,*editBox;
+    QComboBox *modelMode;
+    QSpinBox *modelMs;
+    QCheckBox *customMs;
+    void layerOptions(QVBoxLayout *box,size_t n);
     QSpinBox *canvasWidth,*canvasHeight,*thresholdBox;
     QPushButton *applyThreshold,*resetMarkers;
     MeterWidget *meter;

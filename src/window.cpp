@@ -16,6 +16,7 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QTabWidget>
+#include <QTabBar>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QFileInfo>
@@ -50,6 +51,10 @@ protected:
     void wheelEvent(QWheelEvent *event) override {event->ignore();}
 };
 
+class EditorTabs final : public QTabWidget {
+public:
+    EditorTabs(){setTabBar(new ScrollSafe<QTabBar>);}
+};
 QPushButton* button(const QString &text,QLayout *layout,const std::function<void()> &fn){
     auto *b=new QPushButton(text);layout->addWidget(b);QObject::connect(b,&QPushButton::clicked,b,fn);return b;
 }
@@ -169,19 +174,21 @@ void PreviewWidget::paintEvent(QPaintEvent*){
     for(int y=r.top();y<r.bottom();y+=16)for(int x=r.left();x<r.right();x+=16)
         if(((x-r.left())/16+(y-r.top())/16)%2==0)p.fillRect(QRect(x,y,std::min(16,r.right()-x+1),std::min(16,r.bottom()-y+1)),QColor("#20232a"));
     if(data.image.isNull()&&data.layers.empty()){p.setPen(QColor("#9199a5"));p.drawText(rect(),Qt::AlignCenter,T("Добавьте основное PNG","Add a base PNG"));return;}
-    p.save();p.setClipRect(r);p.translate(r.center().x()+data.frame.dx*ratio,r.bottom()+data.frame.dy*ratio);
-    if(data.frame.angle!=0)p.rotate(data.frame.angle);
-    p.scale(data.frame.scale,data.frame.scale);
+    p.save();p.setClipRect(r);auto motion=[&](bool shake,bool breath,bool sway){
+        p.translate(r.center().x()+(shake?data.frame.dx*ratio:0),r.bottom()+(shake?data.frame.dy*ratio:0));
+        if(sway)p.rotate(data.frame.angle);
+        if(breath)p.scale(data.frame.scale,data.frame.scale);
+    };
     auto layers=[&](bool behind){
         for(const auto &l:data.layers)if(l.behind==behind){
-            p.save();p.translate(l.x*ratio,l.y*ratio);p.rotate(l.angle);p.scale(l.scale,l.scale);
+            p.save();motion(l.shake,l.breath,l.sway);p.translate(l.x*ratio,l.y*ratio);p.rotate(l.angle);p.scale(l.scale,l.scale);
             p.drawImage(QRectF(-w/2.,-h,w,h),l.image);p.restore();
         }
     };
-    layers(true);if(!data.image.isNull())p.drawImage(QRectF(-w/2.,-h,w,h),data.image);layers(false);p.restore();
+    layers(true);p.save();motion(true,true,true);if(!data.image.isNull())p.drawImage(QRectF(-w/2.,-h,w,h),data.image);p.restore();layers(false);p.restore();
 }
 Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),store(std::move(s)),hotkeys(e){
-    setWindowTitle("OBS-PNG-Mizer  ·  1.0.0");resize(600,720);setMinimumSize(360,300);
+    setWindowTitle("OBS-PNG-Mizer  ·  1.2.0");resize(600,720);setMinimumSize(360,300);
     // Статическая палитра и небольшие отступы, без теней, эффектов и анимации UI.
     setStyleSheet(R"(QDialog,QWidget{background:#202328;color:#e5e7eb;}
         QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox,QPushButton{background:#2e333b;border:1px solid #444b56;border-radius:5px;padding:3px 6px;}
@@ -199,7 +206,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     previewToggle=new QCheckBox(T("Предпросмотр","Preview"));previewToggle->setChecked(true);root->addWidget(previewToggle);
     preview=new PreviewWidget;preview->setMinimumHeight(104);preview->setMaximumHeight(156);root->addWidget(preview);
     status=new QLabel;status->setWordWrap(true);root->addWidget(status);
-    pages=new QTabWidget;root->addWidget(pages,1);
+    pages=new EditorTabs;root->addWidget(pages,1);
     auto *settingsScroll=new QScrollArea;settingsScroll->setWidgetResizable(true);pages->addTab(settingsScroll,T("Настройки","Settings"));
     auto *settingsBody=new QWidget;auto *settings=new QVBoxLayout(settingsBody);settings->setContentsMargins(6,6,6,6);settings->setSpacing(4);settingsScroll->setWidget(settingsBody);
     auto *generalScroll=new QScrollArea;generalScroll->setWidgetResizable(true);
@@ -238,7 +245,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
             QMessageBox::warning(this,T("Ошибка","Error"),T("Не удалось сохранить источник по умолчанию.","Could not save the default source."));refreshAudio();
         }
     });
-    general->addWidget(helpLabel(T("Интервал смены вариаций (общий)","Voice variation interval (global)"),T("Если на активной метке несколько PNG, они сменяются случайно без повторов до завершения цикла. Интервал общий для всех моделей и сохраняется сразу.","When an active marker has multiple PNGs, they rotate in shuffled cycles without repeats. Interval is global and saved immediately.")));
+    general->addWidget(helpLabel(T("Интервал смены вариаций (общий)","Voice variation interval (global)"),T("Если на активной метке несколько PNG, они сменяются случайно без повторов до завершения цикла. Интервал для моделей без своего таймера и сохраняется сразу.","When an active marker has multiple PNGs, they rotate in shuffled cycles without repeats. Models can override the interval. Saved immediately.")));
     auto *variationMs=new ScrollSafe<QSpinBox>;variationMs->setRange(minVariationMs,maxVariationMs);
     variationMs->setSuffix(T(" мс"," ms"));variationMs->setSingleStep(10);variationMs->setKeyboardTracking(false);
     variationMs->setValue(store.variationMs());engine.setVariationMs(variationMs->value());general->addWidget(variationMs);
@@ -247,6 +254,26 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
         else{QSignalBlocker guard(variationMs);variationMs->setValue(store.variationMs());
             QMessageBox::warning(this,T("Ошибка","Error"),T("Не удалось сохранить интервал.","Could not save the interval."));}
     });
+    auto *entry=new QCheckBox(T("Общий режим: только при смене метки","Global: change only on marker entry"));
+    entry->setChecked(store.onEntry());engine.setOnEntry(entry->isChecked());general->addWidget(entry);
+    connect(entry,&QCheckBox::toggled,this,[this,entry](bool on){
+        if(store.saveOnEntry(on))engine.setOnEntry(on);
+        else{QSignalBlocker guard(entry);entry->setChecked(!on);
+            QMessageBox::warning(this,"PNG-Mizer",T("Не удалось сохранить режим.","Could not save mode."));}
+    });
+    general->addWidget(helpLabel(T("Вариации этой модели","Model variations"),T("При смене метки вариант выбирается один раз до следующего перехода. Сохраните модель для экспорта настроек.","On entry, pick one variant until the next marker. Save the model to export its settings.")));
+    modelMode=new ScrollSafe<QComboBox>;
+    modelMode->addItems({T("Общий режим","Use global mode"),T("По таймеру","Timer"),T("При смене метки","On marker entry")});
+    general->addWidget(modelMode);
+    customMs=new QCheckBox(T("Свой интервал таймера","Custom timer interval"));general->addWidget(customMs);
+    modelMs=new ScrollSafe<QSpinBox>;modelMs->setRange(minVariationMs,maxVariationMs);modelMs->setSingleStep(10);
+    modelMs->setSuffix(T(" мс"," ms"));modelMs->setKeyboardTracking(false);general->addWidget(modelMs);
+    connect(modelMode,&QComboBox::currentIndexChanged,this,[this](int i){draft.variationMode=i-1;markDirty();});
+    connect(customMs,&QCheckBox::toggled,this,[this](bool on){
+        modelMs->setEnabled(on);draft.variationMs=on?modelMs->value():0;markDirty();
+    });
+    connect(modelMs,&QSpinBox::valueChanged,this,[this](int ms){if(customMs->isChecked()){draft.variationMs=ms;markDirty();}});
+    connect(variationMs,&QSpinBox::valueChanged,this,[this](int ms){if(!customMs->isChecked())modelMs->setValue(ms);});
     button(T("Обновить аудиоисточники","Refresh audio sources"),general,[this]{refreshAudio();engine.reconnectAudio();});
     button(T("Открыть папку модели","Open model folder"),general,[this]{QDesktopServices::openUrl(QUrl::fromLocalFile(store.directory(model())));});
     general->addStretch();
@@ -405,6 +432,9 @@ bool Window::resolveDirty(){
 }
 void Window::loadDraft(){
     draft=savedModel();editSub=-1;mark=0;dirty=false;
+    {QSignalBlocker a(modelMode),b(modelMs),c(customMs);
+        modelMode->setCurrentIndex(draft.variationMode+1);customMs->setChecked(draft.variationMs!=0);
+        modelMs->setEnabled(draft.variationMs!=0);modelMs->setValue(draft.variationMs?draft.variationMs:store.variationMs());}
     for(auto &s:draft.submodels)syncMarkers(draft,s);
     refreshModels();refreshAudio();refreshCanvas();refreshEditBox();refreshMarks();refreshEditor();refreshEmotions();refreshLayers();markDirty();
 }
@@ -540,7 +570,7 @@ void Window::refreshEditor(){
         editorLayout->removeWidget(editor);editor->hide();editor->deleteLater();
     }
     editor=new QWidget;editorLayout->addWidget(editor);auto *layout=new QVBoxLayout(editor);layout->setContentsMargins(0,0,0,0);layout->setSpacing(4);
-    auto *tabs=new QTabWidget;editorTabs=tabs;layout->addWidget(tabs);
+    auto *tabs=new EditorTabs;editorTabs=tabs;layout->addWidget(tabs);
     auto *voice=new QWidget;auto *vl=new QVBoxLayout(voice);vl->setContentsMargins(6,6,6,6);vl->setSpacing(4);tabs->addTab(voice,T("Голос и IDLE","Voice and idle"));
     auto *caption=new QLabel(mark?QString(T("Порог %1 дБ","Threshold %1 dB")).arg(level().db):T("Молчание (базовое состояние)","Silence (base state)"));vl->addWidget(caption);
     const Level shown=sub()?resolveProfile(model(),sub()->id).levels[size_t(mark)]:level();
@@ -556,7 +586,7 @@ void Window::refreshEditor(){
     auto *variationGroup=new QGroupBox(T("Вариации речи","Voice variations"));vl->addWidget(variationGroup);
     auto *variations=new QVBoxLayout(variationGroup);
     variations->addWidget(helpLabel(QString(T("%1 из %2 (включая основное PNG)","%1 of %2 (including base)")).arg(qulonglong(shown.image.empty()?0:shown.variations.size()+1)).arg(qulonglong(maxVoiceVariations)),
-        T("Одна вариация отображается как обычно. Несколько сменяются, пока активна метка; IDLE временно приостанавливает смену. Интервал в общих настройках модели.","One variant behaves as before. Multiple variants cycle while the marker is active; idle temporarily pauses cycling. Set the global interval in Model.")));
+        T("Одна вариация отображается как обычно. Выбор по таймеру или при смене метки настраивается во вкладке Модель.","One variant behaves as before. Choose timer or marker entry in Model.")));
     for(size_t n=0;n<shown.variations.size();++n){
         auto *row=new QHBoxLayout;variations->addLayout(row);row->addWidget(thumbnail(store,model(),shown.variations[n]));
         row->addWidget(new QLabel(QString(T("Вариация %1","Variant %1")).arg(qulonglong(n+2))),1);
@@ -687,6 +717,108 @@ void Window::addLayer(bool sequence){
     }else if(!importMedia(this,store,model(),selectMedia(this),l.image,l.animation))return;
     model().layers.push_back(std::move(l));refreshLayers();markDirty();
 }
+void Window::layerOptions(QVBoxLayout *box,size_t n){
+    const auto &layer=model().layers[n];
+    auto *motion=new QHBoxLayout;box->addLayout(motion);
+    auto follow=[&](QString text,bool Layer::*flag){
+        auto *w=new QCheckBox(text);motion->addWidget(w);w->setChecked(layer.*flag);
+        connect(w,&QCheckBox::toggled,this,[this,n,flag](bool on){model().layers[n].*flag=on;markDirty();});
+    };
+    follow(T("Дрожание","Shake"),&Layer::followShake);
+    follow(T("Дыхание","Breathing"),&Layer::followBreath);
+    follow(T("Качание","Sway"),&Layer::followSway);
+    auto *expand=new QPushButton(T("Метки и положение","Markers and placement"));expand->setCheckable(true);
+    box->addWidget(expand);
+    auto *panel=new QWidget;box->addWidget(panel);panel->hide();
+    connect(expand,&QPushButton::toggled,panel,&QWidget::setVisible);
+    auto *layout=new QVBoxLayout(panel);
+    auto *only=new QCheckBox(T("Только выбранные метки","Only selected markers"));
+    only->setChecked(layer.restricted);layout->addWidget(only);
+    auto *choices=new QWidget;layout->addWidget(choices);
+    auto *grid=new QGridLayout(choices);choices->setVisible(layer.restricted);
+    connect(only,&QCheckBox::toggled,this,[this,n,choices](bool on){
+        model().layers[n].restricted=on;choices->setVisible(on);markDirty();
+    });
+    std::set<int> dbs;
+    for(const auto &l:model().levels)dbs.insert(l.db);
+    for(const auto &sub:model().submodels)for(const auto &l:sub.levels)dbs.insert(l.db);
+    auto *selector=new ScrollSafe<QComboBox>;int pos=0;
+    for(int db:dbs){
+        const auto label=QString::number(db)+T(" дБ"," dB");
+        selector->addItem(label,db);
+        auto *check=new QCheckBox(label);grid->addWidget(check,pos/3,pos%3);++pos;
+        check->setChecked(layer.markers.count(db)!=0);
+        connect(check,&QCheckBox::toggled,this,[this,n,db](bool on){
+            auto &set=model().layers[n].markers;if(on)set.insert(db);else set.erase(db);markDirty();
+        });
+    }
+    layout->addWidget(helpLabel(T("Положение на метке","Marker placement"),T("Одинаковые дБ у эмоций используют одно положение. Фильтр меток действует даже при удержании клавиши.","Equal dB markers share a pose across emotions. Marker restrictions also apply to held layers.")));
+    layout->addWidget(selector);
+    auto *custom=new QCheckBox(T("Своё положение (снять для сброса)","Override placement (uncheck to reset)"));layout->addWidget(custom);
+    auto *form=new QFormLayout;layout->addLayout(form);
+    auto *x=number(0,-8192,8192,1,1," px"),*y=number(0,-8192,8192,1,1," px");
+    auto *scale=number(100,1,400,1,1," %"),*angle=number(0,-180,180,1,1,"°");
+    form->addRow("X",x);form->addRow("Y",y);form->addRow(T("Масштаб","Scale"),scale);form->addRow(T("Поворот","Rotation"),angle);
+    auto refresh=[this,n,selector,custom,x,y,scale,angle]{
+        const auto &l=model().layers[n];int db=selector->currentData().toInt();auto p=l.pose(db);
+        QSignalBlocker a(custom),b(x),c(y),d(scale),e(angle);
+        custom->setChecked(l.poses.count(db)!=0);
+        x->setValue(p.x);y->setValue(p.y);scale->setValue(p.scale*100);angle->setValue(p.angle);
+        for(auto *w:{x,y,scale,angle})w->setEnabled(custom->isChecked());
+    };
+    refresh();connect(selector,&QComboBox::currentIndexChanged,this,refresh);
+    connect(expand,&QPushButton::toggled,this,refresh);
+    connect(custom,&QCheckBox::toggled,this,[this,n,selector,refresh](bool on){
+        auto &l=model().layers[n];int db=selector->currentData().toInt();
+        if(on)l.poses.emplace(db,l.pose(db));else l.poses.erase(db);
+        refresh();markDirty();
+    });
+    for(auto *w:{x,y,scale,angle})connect(w,&QDoubleSpinBox::valueChanged,this,[this,n,selector,x,y,scale,angle](double){
+        model().layers[n].poses[selector->currentData().toInt()]={x->value(),y->value(),scale->value()/100,angle->value()};markDirty();
+    });
+    for(size_t j=0;j<layer.events.size();++j){
+        const auto &e=layer.events[j];
+        auto event=[this,n,j]() -> LayerIdle& {return model().layers[n].events[j];};
+        auto *group=new QGroupBox(QString("IDLE %1").arg(int(j+1)));box->addWidget(group);
+        auto *rows=new QVBoxLayout(group);auto *media=new QHBoxLayout;rows->addLayout(media);
+        media->addWidget(thumbnail(store,model(),e.image));
+        button("PNG / GIF",media,[this,event]{
+            LayerIdle tmp;if(!importMedia(this,store,model(),selectMedia(this),tmp.image,tmp.animation))return;
+            event().image=tmp.image;event().animation=std::move(tmp.animation);refreshLayers();markDirty();
+        });
+        button(T("Кадры","Frames"),media,[this,event]{
+            auto result=editAnimation(this,store,model(),event().animation,event().image);
+            if(!result||result->empty())return;
+            event().animation=std::move(*result);event().image=event().animation.front().image;refreshLayers();markDirty();
+        });
+        auto flag=[&](QString text,bool LayerIdle::*member){
+            auto *w=new QCheckBox(text);rows->addWidget(w);w->setChecked(e.*member);
+            connect(w,&QCheckBox::toggled,this,[this,event,member](bool on){event().*member=on;markDirty();});
+        };
+        flag(T("Автозапуск","Enabled"),&LayerIdle::enabled);
+        flag(T("Показывать и на скрытом слое","Reveal hidden layer"),&LayerIdle::reveal);
+        flag(T("Продолжать при смене метки","Continue across markers"),&LayerIdle::keep);
+        auto *fields=new QFormLayout;rows->addLayout(fields);
+        auto *lo=number(e.minSeconds,.01,86400,.1,2," s"),*hi=number(e.maxSeconds,e.minSeconds,86400,.1,2," s");
+        fields->addRow(T("Интервал от","Interval min"),lo);fields->addRow(T("До","Max"),hi);
+        connect(lo,&QDoubleSpinBox::valueChanged,this,[this,event,hi](double v){event().minSeconds=v;hi->setMinimum(v);markDirty();});
+        connect(hi,&QDoubleSpinBox::valueChanged,this,[this,event](double v){event().maxSeconds=v;markDirty();});
+        if(e.animation.empty()){
+            auto *duration=number(e.duration,.01,86400,.01,2," s");fields->addRow(T("Длительность","Duration"),duration);
+            connect(duration,&QDoubleSpinBox::valueChanged,this,[this,event](double v){event().duration=v;markDirty();});
+        }
+        auto *chance=number(e.chance,0,100,1,0," %");fields->addRow(T("Шанс","Chance"),chance);
+        connect(chance,&QDoubleSpinBox::valueChanged,this,[this,event](double v){event().chance=int(v);markDirty();});
+        button(T("Удалить IDLE","Delete IDLE"),rows,[this,n,j]{
+            if(QMessageBox::question(this,"IDLE",T("Удалить событие?","Delete event?"))!=QMessageBox::Yes)return;
+            auto &events=model().layers[n].events;events.erase(events.begin()+j);refreshLayers();markDirty();
+        });
+    }
+    button(T("+ IDLE слоя","+ Layer idle"),box,[this,n]{
+        LayerIdle e;if(!importMedia(this,store,model(),selectMedia(this),e.image,e.animation))return;
+        model().layers[n].events.push_back(std::move(e));refreshLayers();markDirty();
+    });
+}
 void Window::refreshLayers(){
     if(layerPanel){
         for(auto *child:layerPanel->findChildren<QObject*>())QObject::disconnect(child,nullptr,this,nullptr);
@@ -755,6 +887,7 @@ void Window::refreshLayers(){
         field("Y",l.y,-8192,8192,1,1,&Layer::y," px");
         field(T("Масштаб","Scale"),l.scale,1,400,1,100,&Layer::scale," %");
         field(T("Поворот","Rotation"),l.angle,-180,180,1,1,&Layer::angle,"°");
+        layerOptions(box,n);
         auto *actions=new QHBoxLayout;box->addLayout(actions);
         button(T("Выше в списке","Move up"),actions,[this,n]{if(n){std::swap(model().layers[n],model().layers[n-1]);refreshLayers();markDirty();}})->setEnabled(n>0);
         button(T("Ниже в списке","Move down"),actions,[this,n]{if(n+1<model().layers.size()){std::swap(model().layers[n],model().layers[n+1]);refreshLayers();markDirty();}})->setEnabled(n+1<model().layers.size());
@@ -881,7 +1014,7 @@ void Window::updatePreview(){
     const auto next=engine.preview();
     const auto &old=preview->data;
     const bool layersChanged=next.layers.size()!=old.layers.size()||!std::equal(next.layers.begin(),next.layers.end(),old.layers.begin(),[](const auto &a,const auto &b){
-        return a.image.cacheKey()==b.image.cacheKey()&&a.x==b.x&&a.y==b.y&&a.scale==b.scale&&a.angle==b.angle&&a.behind==b.behind;
+        return a.image.cacheKey()==b.image.cacheKey()&&a.x==b.x&&a.y==b.y&&a.scale==b.scale&&a.angle==b.angle&&a.behind==b.behind&&a.shake==b.shake&&a.breath==b.breath&&a.sway==b.sway;
     });
     const bool changed=layersChanged||next.image.cacheKey()!=old.image.cacheKey()||next.width!=old.width||next.height!=old.height||
         next.frame.scale!=old.frame.scale||next.frame.dx!=old.frame.dx||next.frame.dy!=old.frame.dy||next.frame.angle!=old.frame.angle;

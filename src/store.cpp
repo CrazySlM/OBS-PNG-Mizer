@@ -68,7 +68,10 @@ QJsonObject encodeProfile(const VoiceProfile &m){
 }
 QJsonObject encode(const Model &m){
     auto result=encodeProfile(m);
-    result["schema"]=8;result["width"]=m.width;result["height"]=m.height;result["name"]=qs(m.name);result["audioUuid"]=qs(m.audioUuid);
+    result["schema"]=9;
+    result["variationMode"]=m.variationMode;
+    result["variationMs"]=m.variationMs;
+    result["width"]=m.width;result["height"]=m.height;result["name"]=qs(m.name);result["audioUuid"]=qs(m.audioUuid);
     QJsonArray subs;
     for(const auto &sub:m.submodels){
         auto o=encodeProfile(sub);o["id"]=qs(sub.id);o["name"]=qs(sub.name);o["defaultImage"]=qs(sub.defaultImage);
@@ -77,7 +80,18 @@ QJsonObject encode(const Model &m){
     }
     result["submodels"]=subs;
     QJsonArray layers;
-    for(const auto &l:m.layers)layers.append(QJsonObject{{"id",qs(l.id)},{"name",qs(l.name)},{"image",qs(l.image)},{"animation",encodeAnimation(l.animation)},{"x",l.x},{"y",l.y},{"scale",l.scale},{"angle",l.angle},{"behind",l.behind},{"enabled",l.enabled},{"trigger",int(l.trigger)},{"emotionId",qs(l.emotionId)},{"minDb",l.minDb},{"maxDb",l.maxDb}});
+    for(const auto &l:m.layers){
+        QJsonArray markers,poses,events;
+        for(int db:l.markers)markers.append(db);
+        for(const auto &[db,p]:l.poses)poses.append(QJsonObject{{"db",db},{"x",p.x},{"y",p.y},{"scale",p.scale},{"angle",p.angle}});
+        for(const auto &e:l.events)events.append(QJsonObject{
+            {"image",qs(e.image)},{"animation",encodeAnimation(e.animation)},{"enabled",e.enabled},
+            {"min",e.minSeconds},{"max",e.maxSeconds},{"duration",e.duration},{"chance",e.chance},
+            {"reveal",e.reveal},{"keep",e.keep}});
+        layers.append(QJsonObject{{"restricted",l.restricted},{"markers",markers},{"poses",poses},{"events",events},
+            {"followShake",l.followShake},{"followBreath",l.followBreath},{"followSway",l.followSway},
+            {"id",qs(l.id)},{"name",qs(l.name)},{"image",qs(l.image)},{"animation",encodeAnimation(l.animation)},{"x",l.x},{"y",l.y},{"scale",l.scale},{"angle",l.angle},{"behind",l.behind},{"enabled",l.enabled},{"trigger",int(l.trigger)},{"emotionId",qs(l.emotionId)},{"minDb",l.minDb},{"maxDb",l.maxDb}});
+    }
     result["layers"]=layers;return result;
 }
 void decodeProfile(VoiceProfile &m,const QJsonObject &o,int schema){
@@ -119,6 +133,11 @@ Model decode(const QString &key,const QJsonObject &o){
     Model m; m.id=key.toStdString();m.name=o.value("name").toString(key).toStdString();m.audioUuid=str(o.value("audioUuid"));
     m.width=int(bounded(o,"width",512,minCanvasSize,maxCanvasSize));m.height=int(bounded(o,"height",512,minCanvasSize,maxCanvasSize));
     const int schema=o.value("schema").toInt(4);
+    if(schema>=9){
+        m.variationMode=int(bounded(o,"variationMode",-1,-1,1));
+        int ms=o.value("variationMs").toInt();
+        if(ms)m.variationMs=std::clamp(ms,minVariationMs,maxVariationMs);
+    }
     decodeProfile(m,o,schema);
     QSet<QString> used;
     for(const auto &v:o.value("submodels").toArray()){
@@ -157,6 +176,31 @@ Model decode(const QString &key,const QJsonObject &o){
             l.minDb=int(bounded(x,"minDb",-60,-60,0));l.maxDb=int(bounded(x,"maxDb",0,l.minDb,0));
             l.maxDb=std::max(l.minDb,l.maxDb);
         }
+        if(schema>=9){
+            l.followShake=x.value("followShake").toBool(true);
+            l.followBreath=x.value("followBreath").toBool(true);
+            l.followSway=x.value("followSway").toBool(true);
+            l.restricted=x.value("restricted").toBool();
+            for(auto d:x.value("markers").toArray()){
+                int db=d.toInt(1);if(db>=-60&&db<=0)l.markers.insert(db);
+            }
+            for(auto v:x.value("poses").toArray()){
+                auto p=v.toObject();int db=p.value("db").toInt(1);
+                if(db>=-60&&db<=0)l.poses[db]={bounded(p,"x",l.x,-8192,8192),bounded(p,"y",l.y,-8192,8192),
+                    bounded(p,"scale",l.scale,.01,4),bounded(p,"angle",l.angle,-180,180)};
+            }
+            for(auto v:x.value("events").toArray()){
+                const auto a=v.toObject();LayerIdle e;
+                e.animation=decodeAnimation(a.value("animation"));
+                e.image=e.animation.empty()?safeImage(a.value("image")):e.animation.front().image;
+                if(e.image.empty())continue;
+                e.enabled=a.value("enabled").toBool(true);e.reveal=a.value("reveal").toBool();
+                e.keep=a.value("keep").toBool(true);e.chance=int(bounded(a,"chance",100,0,100));
+                e.minSeconds=bounded(a,"min",3,.01,86400);e.maxSeconds=bounded(a,"max",7,e.minSeconds,86400);
+                e.duration=bounded(a,"duration",.12,.01,86400);
+                l.events.push_back(std::move(e));
+            }
+        }
         m.layers.push_back(std::move(l));
     }
     return m;
@@ -178,6 +222,10 @@ bool Store::equivalent(const Model &a,const Model &b)const{return a.id==b.id&&en
 std::string Store::defaultAudio()const{return str(read(root_+"/settings.json").value("defaultAudio"));}
 bool Store::saveDefaultAudio(const std::string &uuid)const{
     auto settings=read(root_+"/settings.json");settings["defaultAudio"]=qs(uuid);return write(root_+"/settings.json",settings);
+}
+bool Store::onEntry()const{return read(root_+"/settings.json").value("onEntry").toBool();}
+bool Store::saveOnEntry(bool on)const{
+    auto o=read(root_+"/settings.json");o["onEntry"]=on;return write(root_+"/settings.json",o);
 }
 int Store::variationMs()const{return int(bounded(read(root_+"/settings.json"),"variationMs",defaultVariationMs,minVariationMs,maxVariationMs));}
 bool Store::saveVariationMs(int ms)const{
@@ -271,7 +319,7 @@ bool Store::importModel(const QString &path,Model &out)const{
     const auto json=QJsonDocument::fromJson(file.read(qint64(length)));
     if(!json.isObject())return false;
     const int schema=json.object().value("schema").toInt();
-    if(schema<4||schema>8)return false;
+    if(schema<4||schema>9)return false;
     auto m=decode(id(),json.object());m.audioUuid=defaultAudio(); // UUID микрофона локален машине; используем локальное значение по умолчанию.
     const auto directoryPath=directory(m);
     if(!QDir().mkpath(directoryPath+"/Images"))return false;
