@@ -237,7 +237,7 @@ void Engine::render(gs_effect_t *effect){
         gs_effect_set_texture_srgb(gs_effect_get_param_by_name(effect,"image"),t.gpu);
         gs_draw_sprite(t.gpu,0,uint32_t(w),uint32_t(h));
     };
-    // Матрица дыхания/дрожания вычисляется один раз. Слои добавляют только свои смещения.
+    // Все слои используют одну фазу движения и собственный набор преобразований.
     auto layers=[&](bool behind){
         for(const auto &item:layerPlayer.visible()){
             const auto &l=current.model.layers[item.index];if(l.behind!=behind)continue;

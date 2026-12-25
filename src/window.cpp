@@ -307,7 +307,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     pages->addTab(generalScroll,T("Модель","Model"));
     auto *layerScroll=new QScrollArea;layerScroll->setWidgetResizable(true);pages->addTab(layerScroll,T("Слои","Layers"));
     auto *layerBody=new QWidget;layerLayout=new QVBoxLayout(layerBody);layerScroll->setWidget(layerBody);
-    layerLayout->addWidget(helpLabel(T("Дополнительные слои","Additional layers"),T("Слои повторяют движение модели. Включаются вручную, по эмоции, активной метке громкости или обоим условиям после сохранения. Управление через док и бинды остаётся.","Layers follow model motion. Activate manually, by emotion, by active voice marker, or both after saving. Dock and hotkey controls remain available.")));
+    layerLayout->addWidget(helpLabel(T("Дополнительные слои","Additional layers"),T("Выберите, какие движения модели повторять. Включаются вручную, по эмоции, активной метке громкости или обоим условиям после сохранения. Управление через док и бинды остаётся.","Choose which avatar movements to follow. Activate manually, by emotion, by active voice marker, or both after saving. Dock and hotkey controls remain available.")));
     auto *layerActions=new QHBoxLayout;layerLayout->addLayout(layerActions);
     button(T("+ Слой PNG/GIF","+ PNG/GIF layer"),layerActions,[this]{addLayer(false);});
     button(T("+ Слой из кадров","+ Layer from frames"),layerActions,[this]{addLayer(true);});
@@ -503,7 +503,19 @@ void Window::addLevel(int db){
     if(sub())sub()->inheritMarkers=false;
     mark=int(it-levels.begin());Level l;l.db=db;levels.insert(it,l);refreshMarks();refreshEditor();markDirty();
 }
-void Window::removeLevel(){if(!mark)return;if(sub())sub()->inheritMarkers=false;auto &l=profile().levels;l.erase(l.begin()+mark);mark=std::max(0,mark-1);refreshMarks();refreshEditor();markDirty();}
+void Window::removeLevel(){
+    if(!mark)return;
+    if(sub())sub()->inheritMarkers=false;
+    auto &levels=profile().levels;const int db=levels[mark].db;
+    levels.erase(levels.begin()+mark);
+    auto uses=[db](const VoiceProfile &p){
+        return std::any_of(p.levels.begin(),p.levels.end(),[db](const auto &l){return l.db==db;});
+    };
+    bool shared=uses(model());
+    for(const auto &child:model().submodels)if(!child.inheritMarkers&&uses(child))shared=true;
+    if(!shared)for(auto &layer:model().layers){layer.markers.erase(db);layer.poses.erase(db);}
+    --mark;refreshMarks();refreshEditor();markDirty();
+}
 bool Window::moveLevel(int i,int db){
     if(i<0)return false;
     const int moved=moveMarker(model(),sub(),size_t(i),db);
@@ -755,14 +767,16 @@ void Window::layerOptions(QVBoxLayout *box,size_t n){
     layout->addWidget(helpLabel(T("Положение на метке","Marker placement"),T("Одинаковые дБ у эмоций используют одно положение. Фильтр меток действует даже при удержании клавиши.","Equal dB markers share a pose across emotions. Marker restrictions also apply to held layers.")));
     layout->addWidget(selector);
     auto *custom=new QCheckBox(T("Своё положение (снять для сброса)","Override placement (uncheck to reset)"));layout->addWidget(custom);
+    auto *reset=button(T("Вернуть общее положение","Reset placement"),layout,[custom]{custom->setChecked(false);});
+    reset->setEnabled(false);
     auto *form=new QFormLayout;layout->addLayout(form);
     auto *x=number(0,-8192,8192,1,1," px"),*y=number(0,-8192,8192,1,1," px");
     auto *scale=number(100,1,400,1,1," %"),*angle=number(0,-180,180,1,1,"°");
     form->addRow("X",x);form->addRow("Y",y);form->addRow(T("Масштаб","Scale"),scale);form->addRow(T("Поворот","Rotation"),angle);
-    auto refresh=[this,n,selector,custom,x,y,scale,angle]{
+    auto refresh=[this,n,selector,custom,x,y,scale,angle,reset]{
         const auto &l=model().layers[n];int db=selector->currentData().toInt();auto p=l.pose(db);
         QSignalBlocker a(custom),b(x),c(y),d(scale),e(angle);
-        custom->setChecked(l.poses.count(db)!=0);
+        custom->setChecked(l.poses.count(db)!=0);reset->setEnabled(custom->isChecked());
         x->setValue(p.x);y->setValue(p.y);scale->setValue(p.scale*100);angle->setValue(p.angle);
         for(auto *w:{x,y,scale,angle})w->setEnabled(custom->isChecked());
     };

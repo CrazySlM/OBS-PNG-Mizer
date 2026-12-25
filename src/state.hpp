@@ -140,6 +140,7 @@ private:
     std::vector<Item> items;
     struct Track {
         std::vector<double> waits;
+        size_t next=0;
         int playing=-1;
         double left=0;
         Playback clip;

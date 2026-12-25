@@ -207,6 +207,13 @@ int main(){
         assert(moveMarker(m,nullptr,1,-28)==1&&m.layers[0].pose(-28).x==5&&!m.layers[0].allows(-30));
         assert(m.layers[0].allows(-28)&&m.layers[0].pose(-60).x==0);
         assert(imageFiles(m).size()==7);
+        m.layers.resize(1);auto &events=m.layers.front().events;
+        events[0].duration=.01;events[0].minSeconds=events[0].maxSeconds=.01;
+        auto second=events.front();second.image="second";events.push_back(second);
+        LayerPlayer simultaneous;simultaneous.bind({},m);
+        simultaneous.step(m,.05);assert(simultaneous.visible()[0].image=="event");
+        simultaneous.step(m,.05);assert(simultaneous.visible()[0].image=="base");
+        simultaneous.step(m,.05);assert(simultaneous.visible()[0].image=="second");
     }
     std::cout<<"state tests passed\n";
 }

@@ -237,11 +237,17 @@ void LayerPlayer::step(const Model &m,double dt){
         // Events on one layer take turns. Other layers run independently.
         for(size_t j=0;j<l.events.size();++j){
             const auto &e=l.events[j];
-            if(!e.enabled||!e.chance||(!shown&&!e.reveal)||(t.waits[j]-=dt)>1e-9)continue;
+            if(e.enabled&&e.chance&&(shown||e.reveal))t.waits[j]-=dt;
+        }
+        // Rotate priority so equal, short intervals cannot starve later events.
+        for(size_t k=0;k<l.events.size();++k){
+            const size_t j=(t.next+k)%l.events.size();
+            const auto &e=l.events[j];
+            if((!shown&&!e.reveal)||t.waits[j]>1e-9)continue;
             if(std::uniform_int_distribution<int>(1,100)(random)>e.chance){
                 t.waits[j]=delay(e);continue;
             }
-            t.playing=int(j);t.left=e.animation.empty()?e.duration:animationDuration(e.animation);
+            t.next=j+1;t.playing=int(j);t.left=e.animation.empty()?e.duration:animationDuration(e.animation);
             t.clip.reset();t.image=t.clip.advance(e.animation,e.image,0,false);
             changed=true;break;
         }
