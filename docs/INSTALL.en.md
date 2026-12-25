@@ -1,7 +1,7 @@
 # Installing OBS-PNG-Mizer for Windows x64
 
 1. Close OBS Studio.
-2. Download OBS-PNG-Mizer-v1.2.0-obs-33.0.3-windows-x64.zip from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases). If using the Actions artifact instead, extract the inner ZIP first. Extract the release ZIP.
+2. Download OBS-PNG-Mizer-v1.2.1-obs-33.0.3-windows-x64.zip from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases). If using the Actions artifact instead, extract the inner ZIP first. Extract the release ZIP.
 3. Copy its obs-plugins and data folders into the OBS installation root (usually C:\Program Files\obs-studio). Merge the folders; administrator permission may be required.
 4. Start OBS 33.0.3, add an OBS-PNG-Mizer source, then open Tools → OBS-PNG-Mizer.
 5. Choose an OBS audio source, add a base PNG for silence, create thresholds and assign a PNG to each. Add idle images and configure timers. Open Voice and motion to enable effects.
@@ -17,7 +17,7 @@ With OBS closed, replace the plugin files; model settings remain in the OBS user
 
 ## Runtime validation
 
-This is a test build, not a guarantee of compatibility. Test off-stream: transparency, voice transitions, idle interruption, missing audio, model switching, motion, emotion hotkeys, model persistence, and CPU usage with the editor and emotion dock closed. Test two models with 512×512 and 1024×512 canvases, mixed aspect ratio PNGs, the actual source dimensions and preview. Restart OBS and check size and language persistence, FAQ and tooltips. Compare CPU usage in the same scene/game with the source disabled and enabled.
+Test off-stream: transparency, voice transitions, idle interruption, missing audio, model switching, motion, emotion hotkeys, model persistence, and CPU usage with the editor and emotion dock closed. Test two models with 512×512 and 1024×512 canvases, mixed aspect ratio PNGs, the actual source dimensions and preview. Restart OBS and check size and language persistence, FAQ and tooltips. Compare CPU usage in the same scene/game with the source disabled and enabled.
 
 ## Model transfer and migration (0.8)
 
@@ -37,10 +37,10 @@ Back up models (schema 6). General settings are in Model. Import GIF for base an
 
 Set the global default audio source in Model. Create/import a model; confirm the default is populated. Change its individual source or PNG/idle/motion; confirm the live source does not change until Save. Test discarding edits, front/back layers, multiple visible layers, toggle/hold hotkeys, and package round-trip.
 
-## Test 1.2.0
+## Test 1.2.1
 
 - Back up the plugin configuration first: schema 8 exports are not importable in older versions.
 - Change the audio source, smoothing, release and hysteresis; they should apply immediately. Discard restores previous values; Save persists. Other model edits still require Save.
-- Add multiple PNG variants to a marker and check cycles at steady volume, including 40, 150 and 5000 ms intervals, idle interruption, marker changes and emotion inheritance.
+- Add multiple PNG variants to a marker and check entry and timer changes without consecutive repeats, including 40, 1000 and 5000 ms intervals, idle interruption, marker changes and emotion inheritance.
 - Test layers driven by emotion and/or marker range: toggle, hold, leaving the condition and package round-trip.
 - Use the DLL built for your OBS SDK. Other Actions artifacts are compatibility builds, not proof of loaded OBS runtime behavior. Test off-stream.

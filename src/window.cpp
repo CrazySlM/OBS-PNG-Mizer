@@ -188,7 +188,7 @@ void PreviewWidget::paintEvent(QPaintEvent*){
     layers(true);p.save();motion(true,true,true);if(!data.image.isNull())p.drawImage(QRectF(-w/2.,-h,w,h),data.image);p.restore();layers(false);p.restore();
 }
 Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),store(std::move(s)),hotkeys(e){
-    setWindowTitle("OBS-PNG-Mizer  ·  1.2.0");resize(600,720);setMinimumSize(360,300);
+    setWindowTitle("OBS-PNG-Mizer  ·  1.2.1");resize(600,720);setMinimumSize(360,300);
     // Статическая палитра и небольшие отступы, без теней, эффектов и анимации UI.
     setStyleSheet(R"(QDialog,QWidget{background:#202328;color:#e5e7eb;}
         QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox,QPushButton{background:#2e333b;border:1px solid #444b56;border-radius:5px;padding:3px 6px;}
@@ -245,35 +245,16 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
             QMessageBox::warning(this,T("Ошибка","Error"),T("Не удалось сохранить источник по умолчанию.","Could not save the default source."));refreshAudio();
         }
     });
-    general->addWidget(helpLabel(T("Интервал смены вариаций (общий)","Voice variation interval (global)"),T("Если на активной метке несколько PNG, они сменяются случайно без повторов до завершения цикла. Интервал для моделей без своего таймера и сохраняется сразу.","When an active marker has multiple PNGs, they rotate in shuffled cycles without repeats. Models can override the interval. Saved immediately.")));
-    auto *variationMs=new ScrollSafe<QSpinBox>;variationMs->setRange(minVariationMs,maxVariationMs);
-    variationMs->setSuffix(T(" мс"," ms"));variationMs->setSingleStep(10);variationMs->setKeyboardTracking(false);
-    variationMs->setValue(store.variationMs());engine.setVariationMs(variationMs->value());general->addWidget(variationMs);
-    connect(variationMs,qOverload<int>(&QSpinBox::valueChanged),this,[this,variationMs](int ms){
-        if(store.saveVariationMs(ms))engine.setVariationMs(ms);
-        else{QSignalBlocker guard(variationMs);variationMs->setValue(store.variationMs());
-            QMessageBox::warning(this,T("Ошибка","Error"),T("Не удалось сохранить интервал.","Could not save the interval."));}
-    });
-    auto *entry=new QCheckBox(T("Общий режим: только при смене метки","Global: change only on marker entry"));
-    entry->setChecked(store.onEntry());engine.setOnEntry(entry->isChecked());general->addWidget(entry);
-    connect(entry,&QCheckBox::toggled,this,[this,entry](bool on){
-        if(store.saveOnEntry(on))engine.setOnEntry(on);
-        else{QSignalBlocker guard(entry);entry->setChecked(!on);
-            QMessageBox::warning(this,"PNG-Mizer",T("Не удалось сохранить режим.","Could not save mode."));}
-    });
-    general->addWidget(helpLabel(T("Вариации этой модели","Model variations"),T("При смене метки вариант выбирается один раз до следующего перехода. Сохраните модель для экспорта настроек.","On entry, pick one variant until the next marker. Save the model to export its settings.")));
+    general->addWidget(helpLabel(T("Вариации этой модели","Model variations"),T("По умолчанию PNG меняется при входе на метку и каждую секунду на ней. Сохраните модель для экспорта настроек.","By default the PNG changes on marker entry and every second while held. Save the model to export settings.")));
     modelMode=new ScrollSafe<QComboBox>;
-    modelMode->addItems({T("Общий режим","Use global mode"),T("По таймеру","Timer"),T("При смене метки","On marker entry")});
+    modelMode->addItems({T("Только по таймеру","Timer only"),T("Только при входе на метку","On marker entry only"),T("При входе на метку и по таймеру","On marker entry and timer")});
     general->addWidget(modelMode);
-    customMs=new QCheckBox(T("Свой интервал таймера","Custom timer interval"));general->addWidget(customMs);
     modelMs=new ScrollSafe<QSpinBox>;modelMs->setRange(minVariationMs,maxVariationMs);modelMs->setSingleStep(10);
     modelMs->setSuffix(T(" мс"," ms"));modelMs->setKeyboardTracking(false);general->addWidget(modelMs);
-    connect(modelMode,&QComboBox::currentIndexChanged,this,[this](int i){draft.variationMode=i-1;markDirty();});
-    connect(customMs,&QCheckBox::toggled,this,[this](bool on){
-        modelMs->setEnabled(on);draft.variationMs=on?modelMs->value():0;markDirty();
+    connect(modelMode,&QComboBox::currentIndexChanged,this,[this](int i){
+        draft.variationMode=i;modelMs->setEnabled(i!=1);markDirty();
     });
-    connect(modelMs,&QSpinBox::valueChanged,this,[this](int ms){if(customMs->isChecked()){draft.variationMs=ms;markDirty();}});
-    connect(variationMs,&QSpinBox::valueChanged,this,[this](int ms){if(!customMs->isChecked())modelMs->setValue(ms);});
+    connect(modelMs,&QSpinBox::valueChanged,this,[this](int ms){draft.variationMs=ms;markDirty();});
     button(T("Обновить аудиоисточники","Refresh audio sources"),general,[this]{refreshAudio();engine.reconnectAudio();});
     button(T("Открыть папку модели","Open model folder"),general,[this]{QDesktopServices::openUrl(QUrl::fromLocalFile(store.directory(model())));});
     general->addStretch();
@@ -432,9 +413,9 @@ bool Window::resolveDirty(){
 }
 void Window::loadDraft(){
     draft=savedModel();editSub=-1;mark=0;dirty=false;
-    {QSignalBlocker a(modelMode),b(modelMs),c(customMs);
-        modelMode->setCurrentIndex(draft.variationMode+1);customMs->setChecked(draft.variationMs!=0);
-        modelMs->setEnabled(draft.variationMs!=0);modelMs->setValue(draft.variationMs?draft.variationMs:store.variationMs());}
+    {QSignalBlocker a(modelMode),b(modelMs);
+        modelMode->setCurrentIndex(draft.variationMode);
+        modelMs->setEnabled(draft.variationMode!=1);modelMs->setValue(draft.variationMs);}
     for(auto &s:draft.submodels)syncMarkers(draft,s);
     refreshModels();refreshAudio();refreshCanvas();refreshEditBox();refreshMarks();refreshEditor();refreshEmotions();refreshLayers();markDirty();
 }
@@ -598,7 +579,7 @@ void Window::refreshEditor(){
     auto *variationGroup=new QGroupBox(T("Вариации речи","Voice variations"));vl->addWidget(variationGroup);
     auto *variations=new QVBoxLayout(variationGroup);
     variations->addWidget(helpLabel(QString(T("%1 из %2 (включая основное PNG)","%1 of %2 (including base)")).arg(qulonglong(shown.image.empty()?0:shown.variations.size()+1)).arg(qulonglong(maxVoiceVariations)),
-        T("Одна вариация отображается как обычно. Выбор по таймеру или при смене метки настраивается во вкладке Модель.","One variant behaves as before. Choose timer or marker entry in Model.")));
+        T("Одна вариация отображается как обычно. Режим смены задаётся во вкладке Модель.","One variant behaves as before. Choose the variation mode in Model.")));
     for(size_t n=0;n<shown.variations.size();++n){
         auto *row=new QHBoxLayout;variations->addLayout(row);row->addWidget(thumbnail(store,model(),shown.variations[n]));
         row->addWidget(new QLabel(QString(T("Вариация %1","Variant %1")).arg(qulonglong(n+2))),1);

@@ -119,21 +119,17 @@ int main(){
     player.bind(layered,layered);assert(player.visible().size()==1&&player.visible()[0].index==1);
     Model next=layered;next.id="another";player.bind(layered,next);assert(player.visible().size()==1&&player.visible()[0].index==0);
     auto layerFiles=imageFiles(layered);assert(std::find(layerFiles.begin(),layerFiles.end(),"hat2.png")!=layerFiles.end());
-    // Every PNG appears exactly once per shuffled cycle at a steady voice level.
+    // Avoid consecutive repeats at a steady voice level.
     Model voices;voices.id="voice";voices.smooth=0;voices.release=0;voices.hysteresis=0;
     voices.levels={{-60,"quiet.png",{}},{-30,"talk.png",{}},{-10,"loud.png",{}}};
     voices.levels[1].variations={"a.png","b.png","c.png"};
     State v(73);v.setVariationMs(100);v.reset(voices);
     std::string prev;
     auto shot=v.step(voices,-20,.05);assert(shot.level==1);
-    for(int cycle=0;cycle<12;++cycle){
-        std::set<std::string> seen;
-        for(int n=0;n<4;++n){
-            assert(shot.image!=prev);prev=shot.image;seen.insert(shot.image);
-            assert(v.step(voices,-20,.04).image==prev);
-            shot=v.step(voices,-20,.06);
-        }
-        assert((seen==std::set<std::string>{"talk.png","a.png","b.png","c.png"}));
+    for(int n=0;n<48;++n){
+        assert(shot.image!=prev);prev=shot.image;
+        assert(v.step(voices,-20,.04).image==prev);
+        shot=v.step(voices,-20,.06);
     }
     assert(v.step(voices,-5,.01).image=="loud.png"); // threshold preempts interval
     assert(v.step(voices,-60,.01).image=="quiet.png");
@@ -142,6 +138,15 @@ int main(){
     const auto firstVariant=v.step(voices,-20,.01).image;
     assert(v.step(voices,-20,.1).image!=firstVariant);
     assert(v.step(voices,-20,.1).image==firstVariant);
+    v.step(voices,-60,.01);
+    assert(v.step(voices,-20,.01).image!=firstVariant);
+    v.setVariationMode(0);v.reset(voices);
+    const auto held=v.step(voices,-20,.01).image;
+    v.step(voices,-20,.08);v.step(voices,-60,.01);
+    assert(v.step(voices,-20,.01).image==held);
+    assert(v.step(voices,-20,.05).image==held);
+    assert(v.step(voices,-20,.05).image!=held);
+    v.setVariationMode(2);
     v.setVariationMs(200);v.reset(voices);
     const auto before=v.step(voices,-20,.01).image;
     assert(v.step(voices,-20,.1).image==before);
@@ -186,9 +191,10 @@ int main(){
     {
         Model m;m.id="test";m.smooth=0;m.release=0;
         m.levels={{-60,"a",{}},{-30,"b",{}}};m.levels[1].variations={"c","d"};
-        State v(7);v.setOnEntry(true);v.reset(m);std::set<std::string> seen;
+        State v(7);v.setVariationMode(1);v.reset(m);std::set<std::string> seen;
+        std::string previous;
         for(int i=0;i<30;++i){
-            v.step(m,-60,.1);auto first=v.step(m,-20,.1).image;seen.insert(first);
+            v.step(m,-60,.1);auto first=v.step(m,-20,.1).image;seen.insert(first);assert(previous!=first);previous=first;
             for(int k=0;k<10;++k)assert(v.step(m,-20,.15).image==first);
         }
         assert(seen.size()==3);

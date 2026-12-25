@@ -263,24 +263,22 @@ void LayerPlayer::step(const Model &m,double dt){
 const Level &State::baseLevel(const VoiceProfile &m)const{
     const auto &l=m.levels[active];return l.image.empty()&&l.animation.empty()?m.levels.front():l;
 }
-void State::shuffleVariations(const Level &l){
-    const auto previous=variationOrder.empty()?size_t(-1):variationOrder.back();
-    variationOrder.clear();
-    if(l.variations.empty()||l.image.empty())return;
-    variationOrder.push_back(0);
-    for(size_t i=0;i<l.variations.size();++i){
-        const auto &v=l.variations[i];
-        if(!v.empty()&&v!=l.image&&std::find(l.variations.begin(),l.variations.begin()+i,v)==l.variations.begin()+i)variationOrder.push_back(i+1);
-    }
-    if(variationOrder.size()<2){variationOrder.clear();return;}
-    std::shuffle(variationOrder.begin(),variationOrder.end(),rng);
-    if(variationOrder.front()==previous)std::swap(variationOrder.front(),variationOrder[std::uniform_int_distribution<size_t>(1,variationOrder.size()-1)(rng)]);
-    variationPosition=0;
+void State::chooseVariation(const Level &l){
+    if(active>=lastVariant.size()||l.variations.empty()||l.image.empty())return;
+    auto &last=lastVariant[active];
+    const size_t count=1+l.variations.size();
+    // Draw uniformly, skipping the previous index when this marker has been seen.
+    auto next=std::uniform_int_distribution<size_t>(0,count-1-(last<count))(rng);
+    if(next>=last)++next;
+    last=static_cast<uint8_t>(next);
 }
 void State::enter(const VoiceProfile &m,size_t level){
     active=level;idleIndex=-1;idleLeft=0;manual=false;idleStarted=false;lowerFor=0;
     basePlayback.reset();idlePlayback.reset();
-    variationOrder.clear();variationPosition=0;variationElapsed=0;shuffleVariations(baseLevel(m));
+    variationElapsed=0;
+    const auto &base=baseLevel(m);
+    if(active<lastVariant.size()&&(variationMode!=0||lastVariant[active]>base.variations.size()))
+        chooseVariation(base);
     timers.clear();candidates.clear();groupLeft=0;
     const auto &l=m.levels[level];
     for(size_t j=0;j<l.idle.size();++j){
@@ -313,7 +311,7 @@ bool State::triggerIdle(const VoiceProfile &m,size_t level,size_t index){
     finishIdle(m);startIdle(m,level,index,true);return true;
 }
 void State::reset(const VoiceProfile &m) {
-    filtered=-60;clock=0;enter(m,0);
+    lastVariant.fill(255);filtered=-60;clock=0;enter(m,0);
 }
 Frame State::step(const VoiceProfile &m, double db, double dt) {
     dt = std::clamp(dt, 0., .2);
@@ -361,16 +359,16 @@ Frame State::step(const VoiceProfile &m, double db, double dt) {
         const auto &l=baseLevel(m);
         const auto advance=same&&!wasIdle?dt:0.;
         double clipDt=advance;
-        if(!variationOrder.empty()){
-            if(!onEntry)variationElapsed+=advance;
-            if(!onEntry&&variationElapsed+1e-9>=variationSeconds){
-                // Show every variant, even if a frame stalls; no catch-up skipping.
+        if(active<lastVariant.size()&&!l.variations.empty()&&!l.image.empty()){
+            if(variationMode!=1)variationElapsed+=advance;
+            if(variationMode!=1&&variationElapsed+1e-9>=variationSeconds){
+                // Advance at most once after a stalled frame.
                 variationElapsed=std::max(0.,variationElapsed-variationSeconds);
                 if(variationElapsed>=variationSeconds)variationElapsed=std::fmod(variationElapsed,variationSeconds);
-                if(++variationPosition>=variationOrder.size())shuffleVariations(l);
+                chooseVariation(l);
                 basePlayback.reset();clipDt=0;
             }
-            const auto variant=variationOrder[variationPosition];
+            const auto variant=lastVariant[active];
             if(variant)f.image=l.variations[variant-1];
             else f.image=basePlayback.advance(l.animation,l.image,clipDt,true);
         }else f.image=basePlayback.advance(l.animation,l.image,clipDt,true);

@@ -66,7 +66,6 @@ private:
     QComboBox *modelBox,*audioBox,*defaultAudioBox,*editBox;
     QComboBox *modelMode;
     QSpinBox *modelMs;
-    QCheckBox *customMs;
     void layerOptions(QVBoxLayout *box,size_t n);
     QSpinBox *canvasWidth,*canvasHeight,*thresholdBox;
     QPushButton *applyThreshold,*resetMarkers;
