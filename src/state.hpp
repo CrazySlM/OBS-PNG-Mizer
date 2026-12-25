@@ -14,9 +14,15 @@ namespace mizer {
 constexpr size_t maxAnimationFrames=180;
 constexpr double minFrameSeconds=.04,maxFrameSeconds=60;
 constexpr uint64_t maxAnimationBytes=256ULL*1024*1024;
+struct Overlay {
+    std::string image;
+    double x=0,y=0,scale=1,angle=0;
+    int opacity=100;
+};
 struct AnimationFrame {
     std::string image;
     double seconds=.12;
+    std::vector<Overlay> objects{};
 };
 using Animation=std::vector<AnimationFrame>;
 double animationDuration(const Animation &clip);
@@ -28,6 +34,7 @@ struct Idle {
     bool independent=false; // По умолчанию входит в общий случайный таймер.
     std::string name{}; // Непустое имя делает IDLE доступным в доке.
     Animation animation{};
+    bool automatic=true,button=true,interrupt=true,keepBase=false;
 };
 struct Level {
     int db = -60;
@@ -37,6 +44,7 @@ struct Level {
     double groupMin=3,groupMax=7;
     Animation animation{};
     std::vector<std::string> variations{}; // Additional distinct PNGs; primary image/clip is variant 0.
+    std::string label{};
 };
 constexpr size_t maxVoiceVariations=32; // Includes the primary image/clip.
 constexpr int minVariationMs=40,maxVariationMs=5000,defaultVariationMs=1000,defaultVariationMode=2;
@@ -118,6 +126,7 @@ private:
     std::vector<std::string> held;
 };
 struct Frame {
+    std::vector<Overlay> objects;
     std::string image, emotionId;
     double scale = 1, dx = 0, dy = 0, db = -60, angle=0;
     size_t level = 0;
@@ -192,3 +201,4 @@ private:
     double idleLeft = 0, lowerFor = 0, filtered = -60, clock = 0;
 };
 }
+

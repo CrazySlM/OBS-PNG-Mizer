@@ -5,6 +5,22 @@
 #include <set>
 using namespace mizer;
 int main(){
+    for(int count:{1,2,4,8}){
+        Model demo;demo.levels={{-60,"base"},{-20,"talk"}};
+        Idle event;event.automatic=false;event.name="test";event.keepBase=true;
+        event.animation={{"a",.1,{{"plane"}}},{"b",.1,{}}};
+        demo.levels[0].idle.push_back(event);
+        std::vector<State> players;
+        for(int n=0;n<count;++n){players.emplace_back(42+n);players.back().reset(demo);}
+        assert(players.front().triggerIdle(demo,0,0));
+        for(int n=0;n<count;++n){
+            auto f=players[n].step(demo,-60,.02);
+            assert(f.image=="base" && f.objects.size()==size_t(n==0));
+        }
+        assert(players.front().step(demo,-60,.11).objects.empty());
+        assert(players.front().triggerIdle(demo,0,0));
+        assert(players.front().step(demo,0,.01).objects.empty());
+    }
     Model m; m.smooth=0; m.levels={{-60,"base",{{"blink",.1,.1,.12,true}}},{-40,"talk",{}},{-15,"loud",{}}};
     m.levels[0].idle[0].independent=true;
     State s(42); s.reset(m);
@@ -223,3 +239,4 @@ int main(){
     }
     std::cout<<"state tests passed\n";
 }
+

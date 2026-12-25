@@ -74,7 +74,7 @@ VoiceProfile resolveProfile(const Model &m,const std::string &id){
 std::vector<std::string> imageFiles(const Model &m){
     std::vector<std::string> result;
     auto add=[&](const std::string &f){if(!f.empty())result.push_back(f);};
-    auto clip=[&](const Animation &a){for(const auto &f:a)add(f.image);};
+    auto clip=[&](const Animation &a){for(const auto &f:a){add(f.image);for(const auto &obj:f.objects)add(obj.image);}};
     auto scan=[&](const VoiceProfile &p){for(const auto &l:p.levels){add(l.image);clip(l.animation);for(const auto &v:l.variations)add(v);for(const auto &i:l.idle){add(i.image);clip(i.animation);}}};
     scan(m);for(const auto &s:m.submodels){scan(s);add(s.defaultImage);}
     for(const auto &l:m.layers){add(l.image);clip(l.animation);for(const auto &e:l.events){add(e.image);clip(e.animation);}}
@@ -283,7 +283,7 @@ void State::enter(const VoiceProfile &m,size_t level){
     const auto &l=m.levels[level];
     for(size_t j=0;j<l.idle.size();++j){
         const auto &i=l.idle[j];
-        if(!i.enabled||i.chance<=0||(i.image.empty()&&i.animation.empty()))continue;
+        if(!i.automatic||!i.enabled||i.chance<=0||(i.image.empty()&&i.animation.empty()))continue;
         if(i.independent)timers.push_back({j,interval(i.minSeconds,i.maxSeconds)});
         else candidates.push_back(j);
     }
@@ -307,7 +307,7 @@ bool State::triggerIdle(const VoiceProfile &m,size_t level,size_t index){
     if(level>=m.levels.size()||index>=m.levels[level].idle.size())return false;
     const auto &i=m.levels[level].idle[index];
     // Именованное событие можно запустить вручную даже при выключенном автозапуске.
-    if(i.name.empty()||(i.image.empty()&&i.animation.empty()))return false;
+    if(!i.button||i.name.empty()||(i.image.empty()&&i.animation.empty()))return false;
     finishIdle(m);startIdle(m,level,index,true);return true;
 }
 void State::reset(const VoiceProfile &m) {
@@ -323,6 +323,7 @@ Frame State::step(const VoiceProfile &m, double db, double dt) {
     for (size_t j = 1; j < m.levels.size(); ++j)
         if (filtered >= m.levels[j].db) target = j;
     const size_t previous = active;
+    if(idleIndex>=0&&!m.levels[idleLevel].idle[size_t(idleIndex)].interrupt&&idleLeft>dt)target=active;
     if (target > active) enter(m, target);
     else if (target < active && (filtered <= m.levels[active].db - m.hysteresis || db <= -60.)) {
         lowerFor += dt;
@@ -355,6 +356,11 @@ Frame State::step(const VoiceProfile &m, double db, double dt) {
         const auto &i=m.levels[idleLevel].idle[size_t(idleIndex)];
         // Новый IDLE всегда начинается с кадра 0, в том числе после завершения предыдущего.
         f.image=idlePlayback.advance(i.animation,i.image,idleStarted?0:dt,false);idleStarted=false;
+        if(!i.animation.empty())f.objects=i.animation[idlePlayback.index].objects;
+        if(i.keepBase){
+            const auto &base=baseLevel(m);
+            f.image=basePlayback.advance(base.animation,base.image,dt,true);
+        }
     }else{
         const auto &l=baseLevel(m);
         const auto advance=same&&!wasIdle?dt:0.;
@@ -393,3 +399,4 @@ Frame State::step(const VoiceProfile &m, double db, double dt) {
     return f;
 }
 }
+

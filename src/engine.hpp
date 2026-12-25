@@ -33,12 +33,13 @@ public:
     std::string activeEmotion();
     uint32_t width() const { return uint32_t(dimensions.load(std::memory_order_relaxed)>>32); }
     uint32_t height() const { return uint32_t(dimensions.load(std::memory_order_relaxed)); }
+    std::atomic<int> testDb{-61};
     std::atomic<int> visible{0};
     std::atomic<bool> previewOpen{false};
 private:
     struct Request { Model model; QString dir; unsigned revision=0; };
     struct Decoded { Request request; std::map<std::string,QImage> images; };
-    struct Texture { gs_texture_t *gpu=nullptr; QImage preview; };
+    struct Texture { std::shared_ptr<gs_texture_t> gpu; QImage preview; };
     static Decoded decode(Request request);
     static void volume(void*,const float*,const float*,const float*);
     void clearTextures(std::map<std::string,Texture>&);
@@ -68,3 +69,4 @@ private:
     std::atomic<uint64_t> lastAudio{0};
 };
 }
+

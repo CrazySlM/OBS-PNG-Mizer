@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "engine.hpp"
+#include "outputs.hpp"
 #include "window.hpp"
 #include "i18n.hpp"
 #include <obs-frontend-api.h>
@@ -17,14 +17,58 @@ QPointer<mizer::Window> window;
 QPointer<QAction> action;
 constexpr const char *dockId="obs-png-mizer-emotions";
 bool dockRegistered=false;
+using namespace mizer;
 struct Instance {
-    std::shared_ptr<mizer::Engine> engine;
+    std::shared_ptr<Output> out=std::make_shared<Output>();
+    std::shared_ptr<Engine> engine=out->player;
     bool shown=false;
 };
-void *create(obs_data_t*,obs_source_t*) { return new Instance{engine}; }
+void update(void *p,obs_data_t *data){
+    auto &o=*static_cast<Instance*>(p)->out;
+    std::string model=obs_data_get_string(data,"model"),audio=obs_data_get_string(data,"audio");
+    std::lock_guard guard(outputs.lock);
+    if(model.empty())model=outputs.legacyModel;
+    o.model=model;o.audio=audio;o.pending=true;
+}
+void *create(obs_data_t *data,obs_source_t *src){
+    auto *s=new Instance;
+    s->out->uuid=obs_source_get_uuid(src);
+    s->out->name=QString::fromUtf8(obs_source_get_name(src));
+    std::string model,audio;
+    {std::lock_guard guard(outputs.lock);model=outputs.legacyModel;audio=outputs.legacyAudio;}
+    if(!obs_data_has_user_value(data,"model"))obs_data_set_string(data,"model",model.c_str());
+    if(!obs_data_has_user_value(data,"audio"))obs_data_set_string(data,"audio",audio.c_str());
+    update(s,data);
+    {std::lock_guard guard(outputs.lock);outputs.sources.push_back(s->out);}
+    return s;
+}
+obs_properties_t *properties(void*){
+    auto *props=obs_properties_create();
+    auto *models=obs_properties_add_list(props,"model",T("Модель","Model").toUtf8().constData(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+    {std::lock_guard guard(outputs.lock);
+     for(auto &[id,label]:outputs.library)obs_property_list_add_string(models,label.c_str(),id.c_str());}
+    auto *audio=obs_properties_add_list(props,"audio",T("Источник звука","Audio source").toUtf8().constData(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+    obs_property_list_add_string(audio,T("Без звука","None").toUtf8().constData(),"");
+    struct List{obs_property_t *property;std::set<std::string> seen;};
+    List list{audio,{}};
+    auto add=[](void *data,obs_source_t *source){
+        auto &l=*static_cast<List*>(data);
+        if(obs_source_get_output_flags(source)&OBS_SOURCE_AUDIO){
+            auto id=obs_source_get_uuid(source);
+            if(id&&l.seen.insert(id).second)obs_property_list_add_string(l.property,obs_source_get_name(source),id);
+        }
+        return true;
+    };
+    obs_enum_sources(add,&list);
+    for(uint32_t i=0;i<MAX_CHANNELS;++i)if(auto *src=obs_get_output_source(i)){add(&list,src);obs_source_release(src);}
+    return props;
+}
 void show(void*p){auto &s=*static_cast<Instance*>(p);if(!s.shown){s.shown=true;++s.engine->visible;}}
 void hide(void*p){auto &s=*static_cast<Instance*>(p);if(s.shown){s.shown=false;--s.engine->visible;}}
-void destroy(void*p){hide(p);delete static_cast<Instance*>(p);}
+void destroy(void*p){hide(p);
+    auto *s=static_cast<Instance*>(p);
+    {std::lock_guard guard(outputs.lock);auto &v=outputs.sources;v.erase(std::remove(v.begin(),v.end(),s->out),v.end());}
+    delete s;}
 void render(void*p,gs_effect_t*e){static_cast<Instance*>(p)->engine->render(e);}
 uint32_t width(void*p){return static_cast<Instance*>(p)->engine->width();}
 uint32_t height(void*p){return static_cast<Instance*>(p)->engine->height();}
@@ -36,9 +80,11 @@ bool obs_module_load(){
     obs_source_info info{};
     info.id="obs_png_mizer";info.type=OBS_SOURCE_TYPE_INPUT;info.output_flags=OBS_SOURCE_VIDEO|OBS_SOURCE_SRGB;
     info.get_name=name;info.create=create;info.destroy=destroy;info.show=show;info.hide=hide;
+    info.get_properties=properties;info.update=update;
+    info.video_tick=[](void *p,float dt){static_cast<Instance*>(p)->engine->tick(dt);};
     info.get_width=width;info.get_height=height;info.video_render=render;
     obs_register_source(&info);obs_add_tick_callback(tick,engine.get());
-    blog(LOG_INFO,"[OBS-PNG-Mizer] 1.2.1 loaded");
+    blog(LOG_INFO,"[OBS-PNG-Mizer] 1.3.0 loaded");
     return true;
 }
 void obs_module_post_load(){
@@ -72,3 +118,4 @@ void obs_module_unload(){
     if(engine){obs_remove_tick_callback(tick,engine.get());engine.reset();}
 }
 const char *obs_module_description(){return "Lightweight PNGTuber renderer for OBS Studio";}
+
