@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <random>
@@ -38,7 +39,7 @@ struct Level {
     std::vector<std::string> variations{}; // Additional distinct PNGs; primary image/clip is variant 0.
 };
 constexpr size_t maxVoiceVariations=32; // Includes the primary image/clip.
-constexpr int minVariationMs=40,maxVariationMs=5000,defaultVariationMs=150;
+constexpr int minVariationMs=40,maxVariationMs=5000,defaultVariationMs=1000,defaultVariationMode=2;
 struct Effects {
     bool breath = true, shake = true;
     double breathPercent = 1.5, breathPeriod = 4, shakePixels = 2, shakeHz = 8;
@@ -90,7 +91,7 @@ struct Layer {
     int minDb=-60,maxDb=0; // Inclusive active threshold (not raw microphone peak).
 };
 struct Model : VoiceProfile {
-    int variationMode=-1,variationMs=0; // -1/0 inherit global mode/interval
+    int variationMode=defaultVariationMode,variationMs=defaultVariationMs; // 0 timer, 1 entry, 2 both
 
     std::string id, name, audioUuid;
     int width=512, height=512;
@@ -165,7 +166,7 @@ public:
     void reset(const VoiceProfile &m);
     Frame step(const VoiceProfile &m, double db, double dt);
     bool triggerIdle(const VoiceProfile &m,size_t level,size_t index);
-    void setOnEntry(bool on){onEntry=on;}
+    void setVariationMode(int mode){variationMode=mode;}
     void setVariationMs(int ms){variationSeconds=std::clamp(ms,minVariationMs,maxVariationMs)/1000.;}
 private:
     double interval(double min,double max);
@@ -175,11 +176,10 @@ private:
     struct TimedIdle {size_t index;double left;};
     std::vector<TimedIdle> timers;
     Playback basePlayback,idlePlayback;
-    std::vector<size_t> variationOrder;
-    size_t variationPosition=0;
-    bool onEntry=false;
+    std::array<uint8_t,61> lastVariant{}; // One index per marker (-60..0 dB).
+    int variationMode=defaultVariationMode;
     double variationElapsed=0,variationSeconds=defaultVariationMs/1000.;
-    void shuffleVariations(const Level &l);
+    void chooseVariation(const Level &l);
     const Level &baseLevel(const VoiceProfile &m) const;
     void startIdle(const VoiceProfile &m,size_t level,size_t index,bool manual);
     void finishIdle(const VoiceProfile &m);

@@ -1,5 +1,11 @@
 # Changelog / История изменений
 
+## 1.2.1
+
+Режим и интервал сохраняются в модели. По умолчанию PNG меняется при каждом входе на метку и каждую секунду при постоянной громкости. Можно оставить только вход или только таймер (40–5000 мс). Ранее заданные параметры модели сохраняются. Общие настройки больше не используются. Случайный выбор без повторов подряд.
+
+The model stores its own mode and interval. By default the PNG changes on every marker entry and every second at steady volume. You can also choose entry only or timer only (40–5000 ms). Explicit model settings are preserved. Global settings are ignored. Random picks avoid consecutive repeats.
+
 ## 1.2.0 (pre-release)
 
 - Слои можно привязать к выбранным меткам. Для каждой доступно своё положение, масштаб и поворот. Дрожание, дыхание и качание отключаются отдельно.

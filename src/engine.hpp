@@ -19,8 +19,6 @@ public:
     ~Engine();
     void setModel(Model model, QString imagesDir);
     void applyAudioSettings(const Model &draft); // Live audio-only, rolled back on discard.
-    void setOnEntry(bool on);
-    void setVariationMs(int ms);
     void triggerEmotion(const std::string &modelId,const std::string &emotionId);
     void holdSubmodel(const std::string &modelId,const std::string &id,bool pressed);
     void clearEmotion();
@@ -60,9 +58,6 @@ private:
     LayerPlayer layerPlayer;
     VoiceProfile profile;
     State state;
-    int globalMs=defaultVariationMs;
-    bool globalEntry=false;
-    void configureVariations();
     Frame frame;
     double elapsed=0;
     obs_volmeter_t *meter=nullptr;

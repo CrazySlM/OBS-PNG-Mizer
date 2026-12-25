@@ -4,15 +4,15 @@
 
 A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. No browser source, separate application or network service is required.
 
-**Target:** OBS Studio 33.0.3, Windows 10/11 x64. Version 1.0.0 is a stable release, tested in OBS by the project owner. Other OBS SDK builds still require runtime verification.
+**Target for 1.2.1** is OBS Studio 33.0.3 on Windows 10/11 x64.
 
 **Create an import-ready model with AI:** copy the [ready-to-use AI prompt](AI-PROMPT.md) into ChatGPT, Claude or another assistant along with your character reference.
 
-## 1.2.0 (pre-release)
+## 1.2.1
 
 - Restrict layers to selected markers, override placement per marker and independently inherit shake, breathing and sway.
 - Layer idle events support independent timers, probability, stills, frame sequences, temporary reveal and continuation across allowed markers.
-- Timer or marker-entry variations with separately inherited model mode and interval. Save model edits before export.
+- The model stores its own mode and interval. By default the PNG changes on every marker entry and every second at steady volume. You can also choose entry only or timer only (40–5000 ms).
 - Wheel-safe tabs, updated FAQ and AI prompt. Import schemas 4–9, export schema 9. Back up before upgrading and test off-stream.
 
 ## Features
@@ -59,7 +59,7 @@ GPL-2.0-or-later. See [LICENSE](LICENSE). The project may be used, modified and 
 ### New in 1.0.0
 
 - Audio source, smoothing, release delay and hysteresis apply immediately for the current committed model/emotion; Save persists them and Discard restores the saved values. PNG, thresholds, layers and other model edits still require Save.
-- Add extra PNG variations on any voice marker. Each shuffled cycle shows every variant once, including the original image/clip, even at constant volume. The global interval is 150 ms by default (40–5000 ms), in Model. Idle pauses cycling; marker changes preempt the interval. Up to 32 variants per marker.
+- Up to 32 variants per marker including the primary image/clip. Random picks avoid consecutive repeats. Idle pauses the timer.
 - Layers can activate manually, by emotion, by the active volume marker range, or both. Dock/hotkey toggle overrides the rule until its condition changes; hold temporarily shows the layer.
 - Schema 8 supports new variations and layer triggers; schema 4–7 packages can still be imported. Back up models before updating.
 - Compatibility builds and automated tests run on multiple OBS SDKs, including newer pre-releases when available, and once a week. The plugin has no additional runtime dependencies.

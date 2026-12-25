@@ -134,9 +134,10 @@ Model decode(const QString &key,const QJsonObject &o){
     m.width=int(bounded(o,"width",512,minCanvasSize,maxCanvasSize));m.height=int(bounded(o,"height",512,minCanvasSize,maxCanvasSize));
     const int schema=o.value("schema").toInt(4);
     if(schema>=9){
-        m.variationMode=int(bounded(o,"variationMode",-1,-1,1));
+        const int mode=o.value("variationMode").toInt(-1);
+        if(mode>=0&&mode<=2)m.variationMode=mode;
         int ms=o.value("variationMs").toInt();
-        if(ms)m.variationMs=std::clamp(ms,minVariationMs,maxVariationMs);
+        if(ms>0)m.variationMs=std::clamp(ms,minVariationMs,maxVariationMs);
     }
     decodeProfile(m,o,schema);
     QSet<QString> used;
@@ -222,14 +223,6 @@ bool Store::equivalent(const Model &a,const Model &b)const{return a.id==b.id&&en
 std::string Store::defaultAudio()const{return str(read(root_+"/settings.json").value("defaultAudio"));}
 bool Store::saveDefaultAudio(const std::string &uuid)const{
     auto settings=read(root_+"/settings.json");settings["defaultAudio"]=qs(uuid);return write(root_+"/settings.json",settings);
-}
-bool Store::onEntry()const{return read(root_+"/settings.json").value("onEntry").toBool();}
-bool Store::saveOnEntry(bool on)const{
-    auto o=read(root_+"/settings.json");o["onEntry"]=on;return write(root_+"/settings.json",o);
-}
-int Store::variationMs()const{return int(bounded(read(root_+"/settings.json"),"variationMs",defaultVariationMs,minVariationMs,maxVariationMs));}
-bool Store::saveVariationMs(int ms)const{
-    auto settings=read(root_+"/settings.json");settings["variationMs"]=std::clamp(ms,minVariationMs,maxVariationMs);return write(root_+"/settings.json",settings);
 }
 bool Store::saveActive(const std::string &id)const{
     auto settings=read(root_+"/settings.json");settings["active"]=qs(id);return write(root_+"/settings.json",settings);

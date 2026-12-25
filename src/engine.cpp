@@ -49,7 +49,8 @@ void Engine::reconnectAudio(){
 }
 void Engine::refreshProfile(){
     profile=resolveProfile(current.model,selection.active());
-    configureVariations();
+    state.setVariationMode(current.model.variationMode);
+    state.setVariationMs(current.model.variationMs);
     state.reset(profile);
     const auto stamp=lastAudio.load(std::memory_order_acquire),now=os_gettime_ns();
     const float db=stamp&&now>=stamp&&now-stamp<250000000ULL?peak.load():-60;
@@ -57,17 +58,6 @@ void Engine::refreshProfile(){
 }
 void Engine::updateLayerContext(){
     layerPlayer.updateContext(current.model,frame.emotionId,profile.levels[frame.level].db);
-}
-void Engine::configureVariations(){
-    const auto &m=current.model;
-    state.setOnEntry(m.variationMode<0?globalEntry:m.variationMode==1);
-    state.setVariationMs(m.variationMs?m.variationMs:globalMs);
-}
-void Engine::setOnEntry(bool on){
-    std::lock_guard guard(mutex);globalEntry=on;configureVariations();
-}
-void Engine::setVariationMs(int ms){
-    std::lock_guard guard(mutex);globalMs=ms;configureVariations();
 }
 void Engine::applyAudioSettings(const Model &draft){
     bool reconnect=false;

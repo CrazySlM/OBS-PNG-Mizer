@@ -55,10 +55,6 @@ int main(int argc,char **argv){
     model.layers.push_back(layer);model.audioUuid="individual";
     const auto extra=store.importPng(model,png);assert(!extra.empty());
     model.levels[0].variations={extra};assert(store.save(model));
-    assert(store.variationMs()==mizer::defaultVariationMs);
-    assert(store.saveVariationMs(170)&&store.variationMs()==170);
-    assert(store.saveVariationMs(1)&&store.variationMs()==mizer::minVariationMs);
-    assert(store.saveVariationMs(100000)&&store.variationMs()==mizer::maxVariationMs);
     auto draft=model;draft.name="Unsaved";draft.layers.clear();assert(!store.equivalent(model,draft));assert(store.equivalent(model,model));
     assert(store.saveDefaultAudio("local-mic"));assert(store.defaultAudio()=="local-mic");assert(store.create("New").audioUuid=="local-mic");
     const auto committed=store.loadAll();assert(committed.size()==1&&committed[0].name==model.name&&committed[0].audioUuid=="individual"&&committed[0].layers.size()==1);
@@ -112,11 +108,17 @@ int main(int argc,char **argv){
         legacy.write("MIZERPK1",8);QDataStream stream(&legacy);stream<<quint64(json.size());legacy.write(json);
         for(int i=0;i<2;++i){stream<<quint64(bytes.size());legacy.write(bytes);}legacy.close();
         mizer::Model oldModel;assert(store.importModel(legacy.fileName(),oldModel));
-        assert(oldModel.variationMode==-1&&oldModel.variationMs==0&&oldModel.levels[0].variations.size()==1);
+        assert(oldModel.variationMode==2&&oldModel.variationMs==1000&&oldModel.levels[0].variations.size()==1);
         auto &l=oldModel.layers.at(0);assert(l.followShake&&l.followBreath&&l.followSway&&!l.restricted&&l.events.empty());
         assert(store.exportModel(oldModel,tmp.path()+"/migrated.pngmizer"));
         mizer::Model round;assert(store.importModel(tmp.path()+"/migrated.pngmizer",round));
         round.id=oldModel.id;assert(store.equivalent(round,oldModel));
+    }
+    {
+        auto inherited=model;inherited.variationMode=-1;inherited.variationMs=0;
+        assert(store.exportModel(inherited,tmp.path()+"/inherited.pngmizer"));
+        mizer::Model migratedSettings;assert(store.importModel(tmp.path()+"/inherited.pngmizer",migratedSettings));
+        assert(migratedSettings.variationMode==2&&migratedSettings.variationMs==1000);
     }
     // Schema 7 models have no automatic rules or variations, preserving manual behavior.
     auto v7=store.create("Schema7");assert(store.save(v7));
