@@ -7,6 +7,9 @@
 #include <QTabWidget>
 #include <QCheckBox>
 #include <QWidget>
+#include <QListWidget>
+#include <QSplitter>
+#include <QLineEdit>
 #include <QComboBox>
 #include <QLabel>
 #include <QSpinBox>
@@ -42,6 +45,12 @@ class PreviewWidget : public QWidget {
 public:
     using QWidget::QWidget;
     Engine::Preview data;
+    double zoom=1;
+    std::function<void(double,double,bool)> drag;
+    QPointF start;
+    void mousePressEvent(QMouseEvent*)override;
+    void mouseMoveEvent(QMouseEvent*)override;
+    void mouseReleaseEvent(QMouseEvent*)override;
 protected:
     void paintEvent(QPaintEvent*)override;
 };
@@ -63,7 +72,18 @@ private:
     bool dirty=false;
     QPushButton *saveButton;
     int index=0, mark=0, editSub=-1;
-    QComboBox *modelBox,*audioBox,*defaultAudioBox,*editBox;
+    QListWidget *library;
+    QLineEdit *search;
+    QSplitter *panes;
+    QHBoxLayout *strip;
+    QComboBox *editBox,*target=nullptr;
+    QCheckBox *inactive;
+    int section=0,dragLayer=-1;
+    void refreshOutputs();
+    void updateTarget();
+    std::shared_ptr<Engine> dockOwner;
+    Engine &dockPlayer();
+    const Model &dockModel();
     QComboBox *modelMode;
     QSpinBox *modelMs;
     void layerOptions(QVBoxLayout *box,size_t n);
@@ -98,7 +118,7 @@ private:
     void exportModel();
     void importModel();
     void refreshModels();
-    void refreshAudio();
+
     void refreshEditor();
     void refreshEmotions();
     void refreshEmotionDock();
@@ -133,3 +153,4 @@ private:
     void updatePreview();
 };
 }
+

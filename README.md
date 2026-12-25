@@ -4,9 +4,15 @@
 
 A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. No browser source, separate application or network service is required.
 
-**Target for 1.2.1** is OBS Studio 33.0.3 on Windows 10/11 x64.
+**Target for 1.3.0** is OBS Studio 33.0.3 on Windows 10/11 x64.
 
 **Create an import-ready model with AI:** copy the [ready-to-use AI prompt](AI-PROMPT.md) into ChatGPT, Claude or another assistant along with your character reference.
+
+## 1.3.0
+
+[Release notes and screenshot](docs/RELEASE-1.3.0.md)
+
+Create a new source per character. Choose its model and microphone in source properties. Edits are live for all instances using that model. Save with Ctrl+S or discard to restore the previous version. Import schemas 4–10, export schema 10.
 
 ## 1.2.1
 
@@ -18,8 +24,8 @@ A lightweight native PNGTuber plugin for OBS Studio, designed for streaming game
 ## Features
 
 - Any number of unique voice thresholds between −59 and 0 dB; silence is the permanent −60 dB state. Assign a separate PNG to each state.
-- Idle PNG or animation per voice state, with a shared random timer and optional independent timers per event. Voice state changes interrupt idle images immediately.
-- Multiple models, model-specific thresholds, audio source, effects and canvas dimensions. Explicit Save, live audio tuning, duplication and local PNG copies.
+- Idle PNG or animation per voice state, with a shared random timer and optional independent timers per event. Voice changes interrupt idle by default.
+- Multiple models, model-specific thresholds, effects and canvas dimensions. Explicit Save, live audio tuning, duplication and local PNG copies.
 - Independent source width and height (16–4096 pixels each). Fit wide or tall avatars without stretching; bottom-center alignment keeps the character grounded.
 - Optional breathing and shaking: always, while speaking, or scaled by voice volume.
 - Voice-reactive emotions with per-field automatic fallback to the model, plus independent marker sets and idle lists when edited. A maximizable separate editor and lightweight quick-actions dock.
@@ -33,16 +39,16 @@ A lightweight native PNGTuber plugin for OBS Studio, designed for streaming game
 1. Close OBS and install the Windows x64 build from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases) (Actions as fallback). Follow the [installation guide](docs/INSTALL.en.md).
 2. Add the **OBS-PNG-Mizer** source to a scene.
 3. Open **Tools → OBS-PNG-Mizer**. The optional quick panel is under **Docks → PNG-Mizer: Quick actions**.
-4. Select the OBS microphone/audio source. Select the silence marker and add its base PNG. Double-click the volume scale to add voice thresholds and assign PNGs. Enter exact dB or drag across neighboring markers.
+4. Select the model and microphone in OBS source properties. Select the silence marker and add its base PNG. Double-click the volume scale to add voice thresholds and assign PNGs. Enter exact dB or drag across neighboring markers.
 5. Add idle PNG/GIFs and configure shared or independent timers. Breathing and shake can be disabled.
-6. Under **Model → Source size**, enter width and height or choose **Size from silent PNG**, then **Apply size**. Each model stores its own size.
-7. For English/Russian, choose the language in Model and restart OBS. Native OBS/OS dialog buttons may follow the host language.
+6. Under **General → Source size**, enter width and height or choose **Size from silent PNG**, then **Apply size**. Each model stores its own size.
+7. For English/Russian, choose the language in General and restart OBS. Native OBS/OS dialog buttons may follow the host language.
 
 ## Source size and performance
 
 A 512×512 canvas costs about 1 MiB per unique RGBA texture; 1024×512 costs 2 MiB, 1920×1080 about 7.9 MiB, and 4096×4096 costs 64 MiB. These estimates exclude temporary RAM, GPU overhead, and previews. Loading a new model may temporarily retain the old textures. Use canvas dimensions close to your art and streaming resolution. The editor warns before applying dimensions estimated to require over 1 GiB of textures.
 
-PNG files of differing aspect ratios fit inside the canvas with transparent padding. Changing models or canvas dimensions can change the source's native resolution; review the OBS scene transform, crop and bounds if necessary. All source instances share the active model.
+PNG files of differing aspect ratios fit inside the canvas with transparent padding. Changing models or canvas dimensions can change the source's native resolution; review the OBS scene transform, crop and bounds if necessary.
 
 ## Development and licensing
 
@@ -77,3 +83,4 @@ GPL-2.0-or-later. See [LICENSE](LICENSE). The project may be used, modified and 
 - GIF import converts to timed PNG frames; PNG frame editor for base and idle. Up to 180 frames, 256 MiB per clip at creation, minimum 40 ms.
 - Shared random timer plus per-idle independent timers; existing timer settings migrate.
 - New models default to voice-driven breathing and shake, optional sway. Existing model values are preserved.
+

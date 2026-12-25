@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "../../src/window.hpp"
+#include <QApplication>
+#include <QTemporaryDir>
+#include <QPainter>
+#include <QTimer>
+#include <QDir>
+#include <QTabBar>
+#include <QImageReader>
+#include <QDebug>
+#include <QSlider>
+namespace mizer {
+// Only OBS services are replaced. Widgets, model storage and rendering of the window are production code.
+Hotkeys::Hotkeys(Engine &e):engine(e){}
+Hotkeys::~Hotkeys()=default;
+void Hotkeys::sync(const std::vector<Model>&){}
+Engine::Engine()=default;
+Engine::~Engine()=default;
+void Engine::setModel(Model m,QString dir){current={m,dir,1};}
+void Engine::reconnectAudio(){}
+void Engine::clearEmotion(){}
+void Engine::triggerEmotion(const std::string&,const std::string&){}
+void Engine::holdSubmodel(const std::string&,const std::string&,bool){}
+void Engine::toggleLayer(const std::string&,const std::string&){}
+void Engine::triggerIdle(const std::string&,const std::string&,int,size_t,const std::string&){}
+std::string Engine::activeEmotion(){return {};}
+std::set<std::string> Engine::activeLayers(){return {};}
+Engine::Preview Engine::preview(){
+    Preview p;p.frame.db=testDb.load();p.textures=imageFiles(current.model).size();
+    for(size_t i=0;i<current.model.levels.size();++i)if(p.frame.db>=current.model.levels[i].db)p.frame.level=i;
+    p.image.load(current.dir+"/"+QString::fromStdString(current.model.levels[p.frame.level].image));return p;
+}
+}
+int main(int argc,char **argv){
+    using namespace mizer;
+    QApplication app(argc,argv);app.setStyle("Fusion");app.setFont(QFont("DejaVu Sans",10));
+    QTemporaryDir temp;if(!temp.isValid())return 1;
+    Store store(temp.path());
+    for(int n=1;n<=2;++n){
+        auto m=store.create(QString("Модель 0%1").arg(n));
+        m.levels={{-60},{-40},{-30},{-20},{-12}};
+        QStringList labels{"Тишина","Тихая речь","Речь","","Крик"};
+        for(int j=0;j<5;++j){
+            QImage img(512,512,QImage::Format_ARGB32_Premultiplied);img.fill(Qt::transparent);
+            QPainter p(&img);p.setRenderHint(QPainter::Antialiasing);p.setPen(Qt::NoPen);
+            p.setBrush(QColor(n==1?"#5377ac":"#7c629c"));p.drawRoundedRect(102,339,308,264,122,122);
+            p.setBrush(QColor(n==1?"#a4cfe3":"#d7b6da"));p.drawRoundedRect(90,117,332,258,110,110);
+            p.drawEllipse(101,70,91,120);p.drawEllipse(320,70,91,120);
+            p.setBrush(QColor("#243445"));p.drawRoundedRect(119,172,274,146,71,71);
+            p.setBrush(QColor("#9df1dc"));for(int x:{183,301})p.drawRoundedRect(x,213,27,50,13,13);
+            p.drawEllipse(241,265-j*3,30,6+j*7);
+            p.setBrush(QColor("#d4ecf3"));p.drawRoundedRect(207,414,98,15,7,7);p.end();
+            auto path=temp.filePath("sample.png");if(!img.save(path))return 2;
+            m.levels[j].image=store.importPng(m,path);if(m.levels[j].image.empty())return 3;
+            m.levels[j].label=labels[j].toStdString();
+        }
+        if(!store.save(m))return 4;
+        if(n==1)store.saveActive(m.id);
+    }
+    Engine engine;Window window(engine,store,nullptr);window.resize(1460,850);window.show();
+    auto *toggle=window.findChild<QPushButton*>("toggleScale");if(!toggle)return 5;
+    toggle->click();
+    for(auto *b:window.findChildren<QPushButton*>())if(b->text()=="Речь"&&b->isVisible()){b->click();break;}
+    QTimer::singleShot(400,&window,[&]{
+        if(engine.testDb.load()!=-30||engine.preview().image.isNull()){app.exit(6);return;}
+        auto image=window.grab().toImage();
+        if(image.width()<1200||!image.save("editor-1.3.png")){app.exit(7);return;}
+        auto *slider=window.findChild<QSlider*>("simulation");
+        auto *library=window.findChild<QListWidget*>();
+        if(!slider||slider->value()!=-30||!library||library->count()!=2){app.exit(8);return;}
+        for(int row=0;row<library->count();++row){
+            const auto name=library->item(row)->text();
+            if(name!="Модель 01"&&name!="Модель 02"){app.exit(9);return;}
+        }
+        auto *nav=window.findChild<QTabBar*>(QString(),Qt::FindDirectChildrenOnly);
+        if(!nav||nav->count()!=7){app.exit(10);return;}
+        for(int i=6;i>=0;--i){nav->setCurrentIndex(i);if(engine.testDb.load()!=-30){app.exit(11);return;}}
+        MeterWidget *meter=nullptr;for(auto *w:window.findChildren<QWidget*>())if(auto *m=dynamic_cast<MeterWidget*>(w))meter=m;
+        if(!meter){app.exit(12);return;}
+        meter->moveMark(2,-20);
+        const auto updated=engine.preview();
+        if(updated.frame.db!=-20||updated.frame.level!=3){app.exit(13);return;}
+        meter->moveMark(3,-30);app.exit(0);
+    });
+    return app.exec();
+}

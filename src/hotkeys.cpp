@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "hotkeys.hpp"
+#include "outputs.hpp"
 #include "i18n.hpp"
 #include <util/config-file.h>
 #include <set>
@@ -15,9 +16,14 @@ Hotkeys::~Hotkeys(){
 void Hotkeys::pressed(void *p,obs_hotkey_id,obs_hotkey_t*,bool pressed){
     auto &b=*static_cast<Binding*>(p);
     // Вызов возможен из потока горячих клавиш. GUI здесь не трогаем.
-    if(b.layer){if(b.hold)b.engine->holdLayer(b.modelId,b.emotionId,pressed);else if(pressed)b.engine->toggleLayer(b.modelId,b.emotionId);return;}
-    if(b.hold)b.engine->holdSubmodel(b.modelId,b.emotionId,pressed);
-    else if(pressed){if(b.emotionId.empty())b.engine->clearEmotion();else b.engine->triggerEmotion(b.modelId,b.emotionId);}
+    auto dispatch=[&](Engine *player){
+    if(b.layer){if(b.hold)player->holdLayer(b.modelId,b.emotionId,pressed);else if(pressed)player->toggleLayer(b.modelId,b.emotionId);return;}
+    if(b.hold)player->holdSubmodel(b.modelId,b.emotionId,pressed);
+    else if(pressed){if(b.emotionId.empty())player->clearEmotion();else player->triggerEmotion(b.modelId,b.emotionId);}
+    };
+    dispatch(b.engine);
+    // A key-up must reach the old target even if the dock selection changed while held.
+    for(auto &t:outputs.snapshot(pressed||!b.hold))dispatch(t.player.get());
 }
 void Hotkeys::load(Binding &b){
     auto *profile=obs_frontend_get_profile_config();
@@ -66,3 +72,4 @@ void Hotkeys::sync(const std::vector<Model>& models){
     }
 }
 }
+

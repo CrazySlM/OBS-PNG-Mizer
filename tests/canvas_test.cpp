@@ -46,6 +46,9 @@ int main(int argc,char **argv){
     mizer::Submodel rage;rage.id="rage";rage.name="Rage";rage.overrides=mizer::Shake|mizer::Smooth;rage.smooth=0;rage.effects.shake=true;
     rage.levels={{-60,model.levels.front().image,{}}};mizer::syncMarkers(model,rage);model.submodels.push_back(rage);
     assert(store.save(model));
+    model.levels[0].label="Quiet";
+    model.levels[0].idle[0].keepBase=true;
+    model.levels[0].idle[0].animation[0].objects.push_back({anim.back().image,7,-9,.4,30,67});
     mizer::Layer layer;layer.id="layer";layer.name="Hat";layer.image=anim.front().image;layer.animation=anim;layer.x=12;layer.y=-14;layer.scale=.8;layer.angle=5;layer.behind=true;layer.enabled=true;
     layer.trigger=mizer::LayerTrigger::Both;layer.emotionId="rage";layer.minDb=-30;layer.maxDb=-10;
     layer.restricted=true;layer.markers={-30};layer.followShake=false;layer.followSway=false;
@@ -68,6 +71,9 @@ int main(int argc,char **argv){
     assert(restored.events.size()==1&&restored.events[0].reveal&&!restored.events[0].keep);
     assert(restored.events[0].animation.size()==2&&QFile::exists(store.imagePath(imported,ev.image)));
     assert(restored.trigger==mizer::LayerTrigger::Both&&restored.emotionId=="rage"&&restored.minDb==-30&&restored.maxDb==-10);
+    assert(imported.levels[0].label=="Quiet"&&imported.levels[0].idle[0].keepBase);
+    const auto &obj=imported.levels[0].idle[0].animation[0].objects.at(0);
+    assert(obj.opacity==67&&obj.x==7&&obj.y==-9&&obj.angle==30&&obj.image==anim.back().image);
     assert(imported.levels[0].variations==model.levels[0].variations&&QFile::exists(store.imagePath(imported,extra)));
     assert(imported.id!=model.id&&imported.width==1024&&imported.submodels.size()==1);
     assert(imported.levels[0].groupMin==9&&imported.levels[0].groupMax==15);
@@ -130,3 +136,4 @@ int main(int argc,char **argv){
     assert(found);
     std::cout<<"canvas and store tests passed\n";
 }
+

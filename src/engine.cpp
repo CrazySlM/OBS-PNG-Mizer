@@ -4,7 +4,26 @@
 #include "canvas.hpp"
 #include <util/platform.h>
 #include <chrono>
+#include <tuple>
+#include <QPainter>
 namespace mizer {
+static std::string objectKey(const Overlay &v){
+    return v.opacity==100?v.image:v.image+"#"+std::to_string(v.opacity);
+}
+static std::map<std::string,Overlay> overlays(const Model &m){
+    std::map<std::string,Overlay> result;
+    auto collect=[&](const VoiceProfile &p){
+        for(const auto &l:p.levels)for(const auto &i:l.idle)for(const auto &f:i.animation)
+            for(const auto &v:f.objects)if(v.opacity!=100)result.emplace(objectKey(v),v);
+    };
+    collect(m);for(const auto &sub:m.submodels)collect(sub);
+    return result;
+}
+static bool sameFiles(const Model &a,const Model &b){
+    if(imageFiles(a)!=imageFiles(b))return false;
+    const auto x=overlays(a),y=overlays(b);
+    return x.size()==y.size()&&std::equal(x.begin(),x.end(),y.begin(),[](auto &l,auto &r){return l.first==r.first;});
+}
 Engine::Engine(){
     meter=obs_volmeter_create(OBS_FADER_LOG);
     if(meter) obs_volmeter_add_callback(meter,volume,this);
@@ -27,7 +46,7 @@ void Engine::volume(void *p,const float*,const float *values,const float*){
     self.lastAudio.store(os_gettime_ns(),std::memory_order_release);
 }
 void Engine::attach(const std::string &uuid){
-    if(!meter)return;
+    if(!meter||(uuid.empty()&&!audio&&audioId.empty()))return;
     obs_source_t *existing=audio?obs_weak_source_get_source(audio):nullptr;
     if(existing && audioId==uuid){obs_source_release(existing);return;}
     if(existing)obs_source_release(existing);
@@ -54,7 +73,7 @@ void Engine::refreshProfile(){
     state.reset(profile);
     const auto stamp=lastAudio.load(std::memory_order_acquire),now=os_gettime_ns();
     const float db=stamp&&now>=stamp&&now-stamp<250000000ULL?peak.load():-60;
-    frame=state.step(profile,db,0);frame.emotionId=selection.active();updateLayerContext();
+    frame=state.step(profile,testDb.load()>=-60?testDb.load():db,0);frame.emotionId=selection.active();updateLayerContext();
 }
 void Engine::updateLayerContext(){
     layerPlayer.updateContext(current.model,frame.emotionId,profile.levels[frame.level].db);
@@ -126,7 +145,7 @@ void Engine::setModel(Model model, QString dir){
         std::lock_guard guard(mutex);
         requested={std::move(model),std::move(dir),++revision};
         // Изменение порогов и эффектов не требует повторной загрузки PNG.
-        if(!worker.valid()&&!uploading&&requested.dir==current.dir&&requested.model.width==current.model.width&&requested.model.height==current.model.height&&imageFiles(requested.model)==imageFiles(current.model)){
+        if(!worker.valid()&&!uploading&&requested.dir==current.dir&&requested.model.width==current.model.width&&requested.model.height==current.model.height&&sameFiles(requested.model,current.model)){
             applyRequest(requested);started=revision;
         }
     }
@@ -135,18 +154,42 @@ void Engine::setModel(Model model, QString dir){
 Engine::Decoded Engine::decode(Request request){
     Decoded out;out.request=std::move(request);
     const int width=out.request.model.width,height=out.request.model.height;
+    // Coalesce simultaneous decodes without retaining a permanent CPU copy.
+    using Key=std::tuple<QString,int,int>;
+    static std::mutex cacheLock;
+    static std::map<Key,std::weak_ptr<Bitmap>> cache;
+    {
+        std::lock_guard guard(cacheLock);
+        for(auto it=cache.begin();it!=cache.end();){
+            if(it->second.expired())it=cache.erase(it);else ++it;
+        }
+    }
     for(const auto &name:imageFiles(out.request.model)){
-        QImageReader reader(out.request.dir+"/"+QString::fromStdString(name),"png");
-        QImage img=reader.read();
-        if(img.isNull()){blog(LOG_WARNING,"[OBS-PNG-Mizer] Invalid PNG: %s",name.c_str());continue;}
-        auto converted=fitCanvas(img,width,height);
-        if(converted.isNull()){blog(LOG_WARNING,"[OBS-PNG-Mizer] Canvas allocation failed");continue;}
-        out.images.emplace(name,std::move(converted));
+        const auto path=out.request.dir+"/"+QString::fromStdString(name);
+        std::shared_ptr<Bitmap> bitmap;
+        {
+            std::lock_guard guard(cacheLock);
+            auto &slot=cache[Key{path,width,height}];
+            bitmap=slot.lock();
+            if(!bitmap){bitmap=std::make_shared<Bitmap>();slot=bitmap;}
+        }
+        std::call_once(bitmap->ready,[&]{
+            QImageReader reader(path,"png");
+            bitmap->image=fitCanvas(reader.read(),width,height);
+        });
+        if(bitmap->image.isNull()){blog(LOG_WARNING,"[OBS-PNG-Mizer] Invalid PNG: %s",name.c_str());continue;}
+        out.images.emplace(name,std::move(bitmap));
+    }
+    for(const auto &[key,v]:overlays(out.request.model)){
+        auto it=out.images.find(v.image);if(it==out.images.end())continue;
+        QImage img(width,height,it->second->image.format());img.fill(Qt::transparent);
+        QPainter painter(&img);painter.setOpacity(v.opacity/100.);painter.drawImage(0,0,it->second->image);painter.end();
+        auto bitmap=std::make_shared<Bitmap>();bitmap->image=std::move(img);out.images.emplace(key,std::move(bitmap));
     }
     return out;
 }
 void Engine::clearTextures(std::map<std::string,Texture>& map){
-    for(auto &[name,t]:map)if(t.gpu)gs_texture_destroy(t.gpu);
+
     map.clear();
 }
 void Engine::startDecode(){
@@ -165,11 +208,23 @@ void Engine::processLoad(){
         // Ограничиваем загрузку четырьмя текстурами и ориентиром 4 MiB за кадр; старый набор остаётся до полной замены.
         size_t bytesUploaded=0;
         for(int n=0;n<4&&!uploading->images.empty()&&(n==0||bytesUploaded<4*1024*1024);++n){
-            auto it=uploading->images.begin();const auto &img=it->second;
+            auto it=uploading->images.begin();const auto &img=it->second->image;
             bytesUploaded+=size_t(img.sizeInBytes());
             const uint8_t *pixels=img.constBits();
-            auto *gpu=gs_texture_create(uint32_t(img.width()),uint32_t(img.height()),GS_RGBA,1,&pixels,0);
-            if(gpu)staging.emplace(it->first,Texture{gpu,img.scaled(256,256,Qt::KeepAspectRatio,Qt::FastTransformation)});
+            // Only touched inside the OBS graphics context. Weak entries never pin VRAM.
+            using Key=std::tuple<QString,std::string,int,int>;
+            static std::map<Key,std::weak_ptr<gs_texture_t>> cache;
+            if(staging.empty())for(auto k=cache.begin();k!=cache.end();){
+                if(k->second.expired())k=cache.erase(k);else ++k;
+            }
+            auto &slot=cache[Key{uploading->request.dir,it->first,img.width(),img.height()}];
+            auto gpu=slot.lock();
+            if(!gpu){
+                if(auto *raw=gs_texture_create(uint32_t(img.width()),uint32_t(img.height()),GS_RGBA,1,&pixels,0)){
+                    gpu.reset(raw,gs_texture_destroy);slot=gpu;
+                }
+            }
+            if(gpu)staging.emplace(it->first,Texture{gpu,testDb.load()>=-60?img.scaled(512,512,Qt::KeepAspectRatio,Qt::FastTransformation):QImage{}});
             else blog(LOG_WARNING,"[OBS-PNG-Mizer] Texture allocation failed");
             uploading->images.erase(it);
         }
@@ -183,6 +238,7 @@ void Engine::processLoad(){
     startDecode();
 }
 void Engine::tick(float seconds){
+    if(!previewOpen.load()&&visible.load()<=0){signalDb=-60;return;}
     bool gpuWork=false;
     {
         std::lock_guard guard(mutex);
@@ -203,7 +259,7 @@ void Engine::tick(float seconds){
             const uint64_t stamp=lastAudio.load(std::memory_order_acquire);
             const uint64_t now=os_gettime_ns();
             const float db=stamp&&now>=stamp&&now-stamp<250000000ULL?peak.load():-60;
-            frame=state.step(profile,db,elapsed);frame.emotionId=selection.active();updateLayerContext();layerPlayer.step(current.model,elapsed);elapsed=0;
+            signalDb=int(db);const int test=testDb.load();frame=state.step(profile,test>=-60?test:db,elapsed);frame.emotionId=selection.active();updateLayerContext();layerPlayer.step(current.model,elapsed);elapsed=0;
         }
     }else elapsed=0;
 }
@@ -211,7 +267,7 @@ void Engine::render(gs_effect_t *effect){
     std::lock_guard guard(mutex);
     auto it=textures.find(frame.image);
     if(it==textures.end())it=textures.find(profile.levels.front().image);
-    if(!effect||(it==textures.end()&&layerPlayer.visible().empty()))return;
+    if(!effect||(it==textures.end()&&layerPlayer.visible().empty()&&frame.objects.empty()))return;
     // PNG с premultiplied alpha: та же схема смешивания, что у штатного источника изображений OBS.
     const bool srgb=gs_framebuffer_srgb_enabled();
     gs_enable_framebuffer_srgb(true);gs_blend_state_push();gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);
@@ -224,8 +280,8 @@ void Engine::render(gs_effect_t *effect){
     };
     auto draw=[&](const Texture &t){
         if(!t.gpu)return;
-        gs_effect_set_texture_srgb(gs_effect_get_param_by_name(effect,"image"),t.gpu);
-        gs_draw_sprite(t.gpu,0,uint32_t(w),uint32_t(h));
+        gs_effect_set_texture_srgb(gs_effect_get_param_by_name(effect,"image"),t.gpu.get());
+        gs_draw_sprite(t.gpu.get(),0,uint32_t(w),uint32_t(h));
     };
     // Все слои используют одну фазу движения и собственный набор преобразований.
     auto layers=[&](bool behind){
@@ -246,6 +302,14 @@ void Engine::render(gs_effect_t *effect){
         gs_matrix_push();motion(true,true,true);gs_matrix_translate3f(-w/2,-h,0);draw(it->second);gs_matrix_pop();
     }
     layers(false);
+    for(const auto &v:frame.objects){
+        auto t=textures.find(objectKey(v));if(t==textures.end())continue;
+        gs_matrix_push();motion(true,true,true);
+        gs_matrix_translate3f(float(v.x),float(v.y),0);
+        gs_matrix_rotaa4f(0,0,1,float(v.angle*3.141592653589793/180));
+        gs_matrix_scale3f(float(v.scale),float(v.scale),1);
+        gs_matrix_translate3f(-w/2,-h,0);draw(t->second);gs_matrix_pop();
+    }
     gs_matrix_pop();gs_blend_state_pop();gs_enable_framebuffer_srgb(srgb);
 }
 std::string Engine::activeEmotion(){
@@ -262,6 +326,11 @@ Engine::Preview Engine::preview(){
         const auto &l=current.model.layers[item.index];auto p=l.pose(profile.levels[frame.level].db);
         result.layers.push_back({t->second.preview,p.x,p.y,p.scale,p.angle,l.behind,l.followShake,l.followBreath,l.followSway});
     }
+    for(const auto &v:frame.objects){
+        auto t=textures.find(objectKey(v));if(t!=textures.end())
+            result.layers.push_back({t->second.preview,v.x,v.y,v.scale,v.angle,false,true,true,true});
+    }
     return result;
 }
 }
+
