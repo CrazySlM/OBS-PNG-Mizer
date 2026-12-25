@@ -8,6 +8,7 @@
 #include <QTabBar>
 #include <QImageReader>
 #include <QDebug>
+#include <QSlider>
 namespace mizer {
 // Only OBS services are replaced. Widgets, model storage and rendering of the window are production code.
 Hotkeys::Hotkeys(Engine &e):engine(e){}
@@ -64,7 +65,22 @@ int main(int argc,char **argv){
         if(engine.testDb.load()!=-30||engine.preview().image.isNull()){app.exit(6);return;}
         auto image=window.grab().toImage();
         if(image.width()<1200||!image.save("editor-1.3.png")){app.exit(7);return;}
-        app.exit(0);
+        auto *slider=window.findChild<QSlider*>("simulation");
+        auto *library=window.findChild<QListWidget*>();
+        if(!slider||slider->value()!=-30||!library||library->count()!=2){app.exit(8);return;}
+        for(int row=0;row<library->count();++row){
+            const auto name=library->item(row)->text();
+            if(name!="Модель 01"&&name!="Модель 02"){app.exit(9);return;}
+        }
+        auto *nav=window.findChild<QTabBar*>(QString(),Qt::FindDirectChildrenOnly);
+        if(!nav||nav->count()!=7){app.exit(10);return;}
+        for(int i=6;i>=0;--i){nav->setCurrentIndex(i);if(engine.testDb.load()!=-30){app.exit(11);return;}}
+        MeterWidget *meter=nullptr;for(auto *w:window.findChildren<QWidget*>())if(auto *m=dynamic_cast<MeterWidget*>(w))meter=m;
+        if(!meter){app.exit(12);return;}
+        meter->moveMark(2,-20);
+        const auto updated=engine.preview();
+        if(updated.frame.db!=-20||updated.frame.level!=3){app.exit(13);return;}
+        meter->moveMark(3,-30);app.exit(0);
     });
     return app.exec();
 }

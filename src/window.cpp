@@ -276,12 +276,6 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     });
     connect(pages,&QTabWidget::currentChanged,nav,[nav](int page){if(page==0&&nav->currentIndex()==1)nav->setCurrentIndex(0);});
 
-
-
-
-
-
-
     auto *settingsScroll=new QScrollArea;settingsScroll->setWidgetResizable(true);pages->addTab(settingsScroll,T("Настройки","Settings"));
     auto *settingsBody=new QWidget;auto *settings=new QVBoxLayout(settingsBody);settings->setContentsMargins(6,6,6,6);settings->setSpacing(4);settingsScroll->setWidget(settingsBody);
     auto *generalScroll=new QScrollArea;generalScroll->setWidgetResizable(true);
@@ -312,14 +306,6 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     button(T("Размер из PNG молчания","Size from silent PNG"),general,[this]{canvasFromPng();});
     for(auto *spin:{canvasWidth,canvasHeight})connect(spin,qOverload<int>(&QSpinBox::valueChanged),this,[this](int){if(!draft.id.empty())applyCanvas();});
 
-
-
-
-
-
-
-
-
     general->addWidget(helpLabel(T("Вариации этой модели","Model variations"),T("По умолчанию PNG меняется при входе на метку и каждую секунду на ней. Сохраните модель для экспорта настроек.","By default the PNG changes on marker entry and every second while held. Save the model to export settings.")));
     modelMode=new ScrollSafe<QComboBox>;
     modelMode->addItems({T("Только по таймеру","Timer only"),T("Только при входе на метку","On marker entry only"),T("При входе на метку и по таймеру","On marker entry and timer")});
@@ -334,9 +320,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     button(T("Открыть папку модели","Open model folder"),general,[this]{QDesktopServices::openUrl(QUrl::fromLocalFile(store.directory(model())));});
     general->addStretch();
 
-
     connect(editBox,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int i){if(i>=0)selectEditor(i-1);});
-
 
     auto *thresholdRow=new QHBoxLayout;settings->addLayout(thresholdRow);
     thresholdRow->addWidget(helpLabel(T("Порог выбранной метки","Selected threshold"),T("Введите точное значение от −59 до 0 дБ. Метки могут менять порядок; −60 дБ закреплена, повторяющиеся значения запрещены.","Enter an exact value from −59 to 0 dB. Markers can change order; −60 dB is fixed and duplicates are not allowed.")),1);
@@ -449,34 +433,10 @@ Engine &Window::dockPlayer(){
 }
 const Model &Window::dockModel(){
     auto selected=outputs.snapshot(true);
-    if(!selected.empty()&&target&&target->currentIndex()>0)
+    if(!selected.empty())
         for(auto &m:models)if(m.id==selected.front().model)return m.id==draft.id?draft:m;
     return draft;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 void Window::refreshCanvas(){
     QSignalBlocker w(canvasWidth),h(canvasHeight);
@@ -547,6 +507,7 @@ void Window::markDirty(){
         auto live=draft;live.audioUuid=t.audio;t.player->setModel(std::move(live),dir);
     }
     dirty=!store.equivalent(draft,savedModel());
+    if(quickDock&&dockModel().id==draft.id&&dragLayer<0)refreshEmotionDock();
     saveButton->setEnabled(dirty);    saveButton->setText(dirty?T("Сохранить *","Save *"):T("Сохранить","Save"));
 }
 bool Window::commitDraft(){
@@ -806,19 +767,24 @@ void Window::refreshEditor(){
         connect(name,&QLineEdit::editingFinished,this,[this,n,name,initial=i.name]{const auto value=name->text().trimmed().toStdString();if(value==initial&&sub()&&!level().ownIdle)return;const bool copy=sub()&&!level().ownIdle;ensureOwnIdle();level().idle[n].name=value;if(copy)refreshEditor();markDirty();});
         connect(enabled,&QCheckBox::toggled,this,[this,n](bool v){const bool copy=sub()&&!level().ownIdle;ensureOwnIdle();level().idle[n].enabled=v;if(copy)refreshEditor();markDirty();});
 
-        auto *media=new QHBoxLayout;box->addLayout(media);
+        auto *options=new EditorTabs;box->addWidget(options);
+        auto tab=[&](QString title){auto *page=new QWidget;options->addTab(page,title);return new QVBoxLayout(page);};
+        auto *start=tab(T("Запуск","Launch"));
+        auto *frames=tab(T("Кадры","Frames"));
+        auto *advanced=tab(T("Дополнительно","Advanced"));
+        auto *media=new QHBoxLayout;frames->addLayout(media);
         button(T("PNG / GIF","PNG / GIF"),media,[this,n]{std::string image;Animation clip;if(!importMedia(this,store,model(),selectMedia(this),image,clip))return;ensureOwnIdle();auto &i=level().idle[n];i.image=std::move(image);i.animation=std::move(clip);refreshEditor();markDirty();});
         button(T("Редактор кадров","Frame editor"),media,[this,n,i]{editIdleAnimation(n,i);});
         auto *launch=new ScrollSafe<QComboBox>;launch->addItems({T("Авто и вручную","Auto and manual"),T("Авто","Auto"),T("Вручную","Manual")});
-        launch->setCurrentIndex(!i.automatic?2:!i.button?1:0);box->addWidget(launch);
+        launch->setCurrentIndex(!i.automatic?2:!i.button?1:0);start->addWidget(launch);
         connect(launch,&QComboBox::currentIndexChanged,this,[this,n](int mode){ensureOwnIdle();auto &v=level().idle[n];v.automatic=mode!=2;v.button=mode!=1;markDirty();});
-        auto *stop=new QCheckBox(T("Прерывать при смене уровня","Interrupt on level change"));stop->setChecked(i.interrupt);box->addWidget(stop);
+        auto *stop=new QCheckBox(T("Прерывать при смене уровня","Interrupt on level change"));stop->setChecked(i.interrupt);advanced->addWidget(stop);
         connect(stop,&QCheckBox::toggled,this,[this,n](bool on){ensureOwnIdle();level().idle[n].interrupt=on;markDirty();});
-        auto *keep=new QCheckBox(T("Оставить основной PNG под объектами","Keep base under objects"));keep->setChecked(i.keepBase);box->addWidget(keep);
+        auto *keep=new QCheckBox(T("Оставить основной PNG под объектами","Keep base under objects"));keep->setChecked(i.keepBase);frames->addWidget(keep);
         connect(keep,&QCheckBox::toggled,this,[this,n](bool on){ensureOwnIdle();level().idle[n].keepBase=on;markDirty();});
-        auto *independent=new QCheckBox(T("Отдельный таймер","Independent timer"));independent->setChecked(i.independent);box->addWidget(independent);inheritedStyle(independent,inheritedIdle);
+        auto *independent=new QCheckBox(T("Отдельный таймер","Independent timer"));independent->setChecked(i.independent);start->addWidget(independent);inheritedStyle(independent,inheritedIdle);
         connect(independent,&QCheckBox::toggled,this,[this,n](bool value){ensureOwnIdle();level().idle[n].independent=value;refreshEditor();markDirty();});
-        auto *form=new QFormLayout;box->addLayout(form);
+        auto *form=new QFormLayout;start->addLayout(form);
         if(i.independent){
             auto *a=number(i.minSeconds,.01,86400,.1,2,T(" с"," s")),*b=number(i.maxSeconds,.01,86400,.1,2,T(" с"," s"));
             form->addRow(T("Интервал от","Min interval"),a);form->addRow(T("Интервал до","Max interval"),b);inheritedStyle(a,inheritedIdle);inheritedStyle(b,inheritedIdle);
@@ -832,6 +798,21 @@ void Window::refreshEditor(){
         form->addRow(T("Шанс","Chance"),chance);if(d)inheritedStyle(d,inheritedIdle);inheritedStyle(chance,inheritedIdle);
         if(d)connect(d,&QDoubleSpinBox::editingFinished,this,[this,n,d,initial=i.duration]{const bool copy=sub()&&!level().ownIdle;if(copy&&d->value()==initial)return;ensureOwnIdle();level().idle[n].duration=d->value();if(copy)refreshEditor();markDirty();});
         connect(chance,&QSpinBox::editingFinished,this,[this,n,chance,initial=i.chance]{const bool copy=sub()&&!level().ownIdle;if(copy&&chance->value()==initial)return;ensureOwnIdle();level().idle[n].chance=chance->value();if(copy)refreshEditor();markDirty();});
+        auto *destination=new ScrollSafe<QComboBox>;
+        for(const auto &l:profile().levels)if(l.db!=level().db)
+            destination->addItem((l.label.empty()?QString::number(l.db)+T(" дБ"," dB"):qs(l.label)),l.db);
+        advanced->addWidget(destination);
+        button(T("Копировать на уровень","Copy to level"),advanced,[this,destination,n]{
+            const int db=destination->currentData().toInt();
+            auto item=resolveProfile(model(),sub()?sub()->id:std::string{}).levels[size_t(mark)].idle.at(n);
+            for(auto &l:profile().levels)if(l.db==db){
+                if(sub()&&!l.ownIdle){
+                    const auto resolved=resolveProfile(model(),sub()->id);
+                    for(const auto &parent:resolved.levels)if(parent.db==db)l.idle=parent.idle;
+                }
+                l.ownIdle=true;l.idle.push_back(item);markDirty();break;
+            }
+        })->setEnabled(destination->count()>0);
         auto *removeRow=new QHBoxLayout;box->addLayout(removeRow);removeRow->addStretch();
         button(T("Удалить IDLE","Delete idle"),removeRow,[this,n]{
             if(QMessageBox::question(this,T("Удалить IDLE","Delete idle"),T("Удалить этот IDLE из черновика?","Delete this idle from the draft?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
@@ -1018,6 +999,7 @@ void Window::layerOptions(QVBoxLayout *box,size_t n){
     });
 }
 void Window::refreshLayers(){
+    dragLayer=-1;preview->unsetCursor();
     if(layerPanel){
         for(auto *child:layerPanel->findChildren<QObject*>())QObject::disconnect(child,nullptr,this,nullptr);
         layerLayout->removeWidget(layerPanel);layerPanel->hide();layerPanel->deleteLater();
@@ -1145,7 +1127,15 @@ void Window::refreshEmotionDock(){
     for(const auto &emotion:dockModel().submodels){
         auto *b=new QPushButton(qs(emotion.name));b->setCheckable(true);b->setChecked(emotion.id==active);quickLayout->addWidget(b);
         quickButtons.emplace(emotion.id,b);
-        connect(b,&QPushButton::clicked,this,[this,modelId=dockModel().id,id=emotion.id]{engine.triggerEmotion(modelId,id);for(auto &t:outputs.snapshot(true))t.player->triggerEmotion(modelId,id);refreshQuickIdle();});
+        connect(b,&QPushButton::clicked,this,[this,modelId=dockModel().id,id=emotion.id,name=emotion.name]{
+            engine.triggerEmotion(modelId,id);
+            for(auto &t:outputs.snapshot(true)){
+                if(t.model==modelId)t.player->triggerEmotion(modelId,id);
+                else for(const auto &m:models)if(m.id==t.model)
+                    for(const auto &e:m.submodels)if(e.name==name){t.player->triggerEmotion(m.id,e.id);break;}
+            }
+            refreshQuickIdle();
+        });
     }
     quickLayerButtons.clear();
     while(auto *item=quickLayerLayout->takeAt(0)){delete item->widget();delete item;}
@@ -1153,7 +1143,14 @@ void Window::refreshEmotionDock(){
     if(dockModel().layers.empty())quickLayerLayout->addWidget(new QLabel(T("Нет слоёв","No layers")));
     for(const auto &l:dockModel().layers){
         auto *b=new QPushButton(qs(l.name));b->setCheckable(true);b->setChecked(layers.count(l.id)!=0);quickLayerLayout->addWidget(b);quickLayerButtons.emplace(l.id,b);
-        connect(b,&QPushButton::clicked,this,[this,modelId=dockModel().id,id=l.id]{engine.toggleLayer(modelId,id);for(auto &t:outputs.snapshot(true))t.player->toggleLayer(modelId,id);});
+        connect(b,&QPushButton::clicked,this,[this,modelId=dockModel().id,id=l.id,name=l.name]{
+            engine.toggleLayer(modelId,id);
+            for(auto &t:outputs.snapshot(true)){
+                if(t.model==modelId)t.player->toggleLayer(modelId,id);
+                else for(const auto &m:models)if(m.id==t.model)
+                    for(const auto &layer:m.layers)if(layer.name==name){t.player->toggleLayer(m.id,layer.id);break;}
+            }
+        });
     }
     refreshQuickIdle(true);
 }
@@ -1174,7 +1171,17 @@ void Window::refreshQuickIdle(bool force){
     for(const auto &[db,index,name]:buttons){
         auto *b=new QPushButton(qs(name));quickIdleLayout->addWidget(b);
         b->setToolTip(QString(T("Метка %1 дБ · проиграть один раз","Marker %1 dB · play once")).arg(db));
-        connect(b,&QPushButton::clicked,this,[this,modelId,active,db,index,name]{engine.triggerIdle(modelId,active,db,index,name);for(auto &t:outputs.snapshot(true))t.player->triggerIdle(modelId,active,db,index,name);});
+        connect(b,&QPushButton::clicked,this,[this,modelId,active,db,index,name]{engine.triggerIdle(modelId,active,db,index,name);
+            for(auto &t:outputs.snapshot(true)){
+                const auto emotion=t.player->activeEmotion();
+                if(t.model==modelId&&emotion==active)t.player->triggerIdle(modelId,active,db,index,name);
+                else for(const auto &m:models)if(m.id==t.model){
+                    const auto profile=resolveProfile(m,emotion);
+                    for(const auto &l:profile.levels)if(l.db==db)
+                        for(size_t n=0;n<l.idle.size();++n)if(l.idle[n].name==name){t.player->triggerIdle(m.id,emotion,db,n,name);break;}
+                }
+            }
+        });
     }
 }
 void Window::refreshEmotions(){

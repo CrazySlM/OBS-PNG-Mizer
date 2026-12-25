@@ -22,7 +22,8 @@ void Hotkeys::pressed(void *p,obs_hotkey_id,obs_hotkey_t*,bool pressed){
     else if(pressed){if(b.emotionId.empty())player->clearEmotion();else player->triggerEmotion(b.modelId,b.emotionId);}
     };
     dispatch(b.engine);
-    for(auto &t:outputs.snapshot(true))dispatch(t.player.get());
+    // A key-up must reach the old target even if the dock selection changed while held.
+    for(auto &t:outputs.snapshot(pressed||!b.hold))dispatch(t.player.get());
 }
 void Hotkeys::load(Binding &b){
     auto *profile=obs_frontend_get_profile_config();

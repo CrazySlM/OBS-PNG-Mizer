@@ -154,19 +154,37 @@ void Engine::setModel(Model model, QString dir){
 Engine::Decoded Engine::decode(Request request){
     Decoded out;out.request=std::move(request);
     const int width=out.request.model.width,height=out.request.model.height;
+    // Coalesce simultaneous decodes without retaining a permanent CPU copy.
+    using Key=std::tuple<QString,int,int>;
+    static std::mutex cacheLock;
+    static std::map<Key,std::weak_ptr<Bitmap>> cache;
+    {
+        std::lock_guard guard(cacheLock);
+        for(auto it=cache.begin();it!=cache.end();){
+            if(it->second.expired())it=cache.erase(it);else ++it;
+        }
+    }
     for(const auto &name:imageFiles(out.request.model)){
-        QImageReader reader(out.request.dir+"/"+QString::fromStdString(name),"png");
-        QImage img=reader.read();
-        if(img.isNull()){blog(LOG_WARNING,"[OBS-PNG-Mizer] Invalid PNG: %s",name.c_str());continue;}
-        auto converted=fitCanvas(img,width,height);
-        if(converted.isNull()){blog(LOG_WARNING,"[OBS-PNG-Mizer] Canvas allocation failed");continue;}
-        out.images.emplace(name,std::move(converted));
+        const auto path=out.request.dir+"/"+QString::fromStdString(name);
+        std::shared_ptr<Bitmap> bitmap;
+        {
+            std::lock_guard guard(cacheLock);
+            auto &slot=cache[Key{path,width,height}];
+            bitmap=slot.lock();
+            if(!bitmap){bitmap=std::make_shared<Bitmap>();slot=bitmap;}
+        }
+        std::call_once(bitmap->ready,[&]{
+            QImageReader reader(path,"png");
+            bitmap->image=fitCanvas(reader.read(),width,height);
+        });
+        if(bitmap->image.isNull()){blog(LOG_WARNING,"[OBS-PNG-Mizer] Invalid PNG: %s",name.c_str());continue;}
+        out.images.emplace(name,std::move(bitmap));
     }
     for(const auto &[key,v]:overlays(out.request.model)){
         auto it=out.images.find(v.image);if(it==out.images.end())continue;
-        QImage img(width,height,it->second.format());img.fill(Qt::transparent);
-        QPainter painter(&img);painter.setOpacity(v.opacity/100.);painter.drawImage(0,0,it->second);painter.end();
-        out.images.emplace(key,std::move(img));
+        QImage img(width,height,it->second->image.format());img.fill(Qt::transparent);
+        QPainter painter(&img);painter.setOpacity(v.opacity/100.);painter.drawImage(0,0,it->second->image);painter.end();
+        auto bitmap=std::make_shared<Bitmap>();bitmap->image=std::move(img);out.images.emplace(key,std::move(bitmap));
     }
     return out;
 }
@@ -190,7 +208,7 @@ void Engine::processLoad(){
         // Ограничиваем загрузку четырьмя текстурами и ориентиром 4 MiB за кадр; старый набор остаётся до полной замены.
         size_t bytesUploaded=0;
         for(int n=0;n<4&&!uploading->images.empty()&&(n==0||bytesUploaded<4*1024*1024);++n){
-            auto it=uploading->images.begin();const auto &img=it->second;
+            auto it=uploading->images.begin();const auto &img=it->second->image;
             bytesUploaded+=size_t(img.sizeInBytes());
             const uint8_t *pixels=img.constBits();
             // Only touched inside the OBS graphics context. Weak entries never pin VRAM.

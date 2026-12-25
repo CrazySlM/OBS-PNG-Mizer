@@ -39,7 +39,8 @@ public:
     std::atomic<bool> previewOpen{false};
 private:
     struct Request { Model model; QString dir; unsigned revision=0; };
-    struct Decoded { Request request; std::map<std::string,QImage> images; };
+    struct Bitmap { std::once_flag ready; QImage image; };
+    struct Decoded { Request request; std::map<std::string,std::shared_ptr<Bitmap>> images; };
     struct Texture { std::shared_ptr<gs_texture_t> gpu; QImage preview; };
     static Decoded decode(Request request);
     static void volume(void*,const float*,const float*,const float*);
