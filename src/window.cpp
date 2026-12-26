@@ -101,10 +101,10 @@ QLabel* thumbnail(const Store &store,const Model &m,const std::string &file){
 // Собственное всплывающее окно: без задержек и таймеров QToolTip.
 class InstantHelp final:public QLabel {
 public:
-    explicit InstantHelp(const QString &tip):QLabel("?"),text(tip){
+    explicit InstantHelp(const QString &tip):QLabel("?"),text(tip.trimmed()){
         setFixedSize(17,17);setAlignment(Qt::AlignCenter);setCursor(Qt::WhatsThisCursor);
         setStyleSheet("background:#353a45;color:#d5dbe4;border-radius:8px;font-weight:bold;");
-        setAccessibleDescription(tip);
+        setAccessibleDescription(text);setObjectName("instantHelp");
     }
 protected:
     void enterEvent(QEnterEvent *event)override{
@@ -114,7 +114,11 @@ protected:
             popup->setAttribute(Qt::WA_ShowWithoutActivating);popup->setAttribute(Qt::WA_TransparentForMouseEvents);
             popup->setTextFormat(Qt::PlainText);popup->setWordWrap(true);
             popup->setStyleSheet("QLabel{background:#30343b;color:#e5e7eb;padding:8px;border:1px solid #646c79;border-radius:4px;font-weight:normal;}");
-            popup->setFixedWidth(320);popup->setFixedHeight(popup->heightForWidth(320));
+            popup->setObjectName("helpPopup");popup->ensurePolished();
+            const int widthPx=320;
+            const auto bounds=popup->fontMetrics().boundingRect(QRect(0,0,widthPx-28,10000),
+                Qt::TextWordWrap|Qt::AlignLeft,text);
+            popup->setFixedSize(widthPx,std::max(bounds.height()+26,popup->heightForWidth(widthPx)));
         }
         auto pos=mapToGlobal(QPoint(width()+6,height()+4));
         if(auto *screen=QGuiApplication::screenAt(mapToGlobal(rect().center()))){
@@ -133,7 +137,7 @@ private:
 QLabel *question(const QString &tip){return new InstantHelp(tip);}
 QWidget *helpLabel(const QString &text,const QString &tip){
     auto *w=new QWidget;auto *l=new QHBoxLayout(w);l->setContentsMargins(0,0,0,0);l->setSpacing(5);
-    auto *label=new QLabel(text);label->setWordWrap(true);l->addWidget(label);l->addWidget(question(tip));l->addStretch();
+    auto *label=new QLabel(text);label->setWordWrap(true);l->addWidget(label);if(!tip.trimmed().isEmpty())l->addWidget(question(tip));l->addStretch();
     return w;
 }
 QString selectMedia(QWidget *p){return QFileDialog::getOpenFileName(p,T("Выбрать PNG или GIF","Choose PNG or GIF"),{},"PNG/GIF (*.png *.gif)");}
@@ -226,7 +230,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     auto *root=new QVBoxLayout(this);root->setContentsMargins(8,8,8,8);root->setSpacing(4);
     auto *top=new QHBoxLayout;root->addLayout(top);
     auto *title=new QLabel("OBS-PNG-Mizer   /   2.0");title->setStyleSheet("font-size:16px;font-weight:600;padding:6px");top->addWidget(title);
-    editBox=new ScrollSafe<QTabBar>;editBox->setExpanding(false);editBox->setUsesScrollButtons(true);top->addStretch();
+    editBox=new ScrollSafe<QTabBar>;editBox->setObjectName("emotionStrip");editBox->setExpanding(false);editBox->setUsesScrollButtons(true);top->addStretch();
     inactive=new QCheckBox(T("Показать неактивные","Show inactive"));top->addWidget(inactive);
     connect(inactive,&QCheckBox::toggled,this,[this]{refreshEditor();refreshEmotions();refreshLayers();});
     setAcceptDrops(true);
@@ -239,6 +243,41 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     auto *emotions=new QHBoxLayout;root->addLayout(emotions);
     emotions->addWidget(new QLabel(T("Эмоции","Emotions")));emotions->addWidget(editBox,1);
     button("+",emotions,[this]{addEmotion();});
+    auto *manage=new QPushButton(T("Управление ▾","Manage ▾"));manage->setCheckable(true);
+    manage->setObjectName("manageEmotions");emotions->addWidget(manage);
+    emotionPanel=new QWidget;emotionPanel->hide();root->addWidget(emotionPanel);
+    auto *emotionRow=new QHBoxLayout(emotionPanel);emotionRow->setContentsMargins(0,0,0,0);
+    connect(manage,&QPushButton::toggled,this,[this,manage](bool open){
+        emotionPanel->setVisible(open);
+        manage->setText(open?T("Управление ▴","Manage ▴"):T("Управление ▾","Manage ▾"));
+    });
+    emotionRow->addWidget(helpLabel(T("Эмоция","Emotion"),T("Выберите эмоцию в строке выше. Основную модель нельзя переименовать или удалить здесь. Горячие клавиши назначаются в настройках OBS.","Select an emotion above. This panel cannot rename or delete the base model. Assign hotkeys in OBS settings.")));
+    emotionActions=new QWidget;emotionRow->addWidget(emotionActions);
+    auto *toolsRow=new QHBoxLayout(emotionActions);toolsRow->setContentsMargins(0,0,0,0);
+    button(T("К основной","Base"),toolsRow,[this]{selectEditor(-1);});
+    auto *hold=button(T("Удерживать","Hold"),toolsRow,[]{});
+    connect(hold,&QPushButton::pressed,this,[this]{if(sub())engine.holdSubmodel(draft.id,sub()->id,true);});
+    connect(hold,&QPushButton::released,this,[this]{if(sub())engine.holdSubmodel(draft.id,sub()->id,false);});
+    button(T("Имя","Rename"),toolsRow,[this]{
+        if(!sub())return;
+        bool ok=false;const auto name=QInputDialog::getText(this,T("Имя эмоции","Emotion name"),T("Название","Name"),QLineEdit::Normal,qs(sub()->name),&ok).trimmed();
+        if(ok&&!name.isEmpty()){sub()->name=name.left(100).toStdString();refreshEditBox();refreshLayers();markDirty();}
+    });
+    button(T("Дубликат","Duplicate"),toolsRow,[this]{
+        if(!sub())return;
+        auto copy=*sub();copy.id=QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
+        copy.name+=T(" (копия)"," (copy)").toStdString();
+        selectEditor(-1);draft.submodels.push_back(std::move(copy));markDirty();selectEditor(int(draft.submodels.size())-1);
+    });
+    clearLegacy=button(T("Сброс старого PNG","Clear legacy PNG"),toolsRow,[this]{
+        if(sub()){sub()->defaultImage.clear();refreshEditor();refreshEmotions();markDirty();}
+    });
+    button(T("Удалить","Delete"),toolsRow,[this]{
+        if(!sub()||QMessageBox::question(this,T("Удалить эмоцию","Delete emotion"),T("Удалить эмоцию %1?","Delete emotion %1?").arg(qs(sub()->name)),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        int n=editSub;selectEditor(-1);draft.submodels.erase(draft.submodels.begin()+n);
+        refreshEditBox();refreshLayers();markDirty();
+    });
+    emotionRow->addStretch();
     auto *stripRow=new QHBoxLayout;root->addLayout(stripRow);
     auto *stripScroll=new QScrollArea;stripScroll->setWidgetResizable(true);stripScroll->setFixedHeight(57);
     stripScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -269,7 +308,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     button("+",tools,[this]{preview->zoom=std::min(4.,preview->zoom+.25);preview->update();});
     preview=new PreviewWidget;canvas->addWidget(preview,1);
     preview->drag=[this](double dx,double dy,bool finished){
-        if((section!=3&&section!=4)||dragLayer<0||size_t(dragLayer)>=model().layers.size())return;
+        if((section!=2&&section!=3)||dragLayer<0||size_t(dragLayer)>=model().layers.size())return;
         if(finished){draggingPart=false;markDirty();refreshLayers();return;}
         draggingPart=true;
         auto &l=model().layers[size_t(dragLayer)];auto pose=l.pose(level().db);
@@ -286,16 +325,14 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     QSettings prefs(store.root()+"/editor.ini",QSettings::IniFormat);
     panes->restoreState(prefs.value("panes").toByteArray());
     auto *nav=new ScrollSafe<QTabBar>;nav->setObjectName("navigation");root->insertWidget(root->indexOf(panes),nav);
-    for(const QString &label:QStringList{T("Громкость","Volume"),T("Управление эмоциями","Manage emotions"),T("Анимации","Animations"),T("Аксессуары","Accessories"),T("Части модели","Model parts"),T("Общее","General"),T("Ресурсы","Resources")})nav->addTab(label);
+    for(const QString &label:QStringList{T("Громкость","Volume"),T("Анимации","Animations"),T("Аксессуары","Accessories"),T("Части модели","Model parts"),T("Общее","General"),T("Ресурсы","Resources")})nav->addTab(label);
     connect(nav,&QTabBar::currentChanged,this,[this](int i){
         section=i;dragLayer=-1;
-        const int page[]={0,1,0,3,3,2,4};
+        const int page[]={0,0,2,2,1,3};
         pages->setCurrentIndex(page[i]);
-        if(i==1)refreshEmotions();if(i==3||i==4)refreshLayers();
-        if(editorTabs)editorTabs->setCurrentIndex(i==2?1:0);
+        if(i==2||i==3)refreshLayers();
+        if(editorTabs)editorTabs->setCurrentIndex(i==1?1:0);
     });
-    connect(pages,&QTabWidget::currentChanged,nav,[nav](int page){if(page==0&&nav->currentIndex()==1)nav->setCurrentIndex(0);});
-
     auto *settingsScroll=new QScrollArea;settingsScroll->setWidgetResizable(true);pages->addTab(settingsScroll,T("Настройки","Settings"));
     auto *settingsBody=new QWidget;auto *settings=new QVBoxLayout(settingsBody);settings->setContentsMargins(6,6,6,6);settings->setSpacing(4);settingsScroll->setWidget(settingsBody);
     auto *generalScroll=new QScrollArea;generalScroll->setWidgetResizable(true);
@@ -359,11 +396,6 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
         sub()->inheritMarkers=true;syncMarkers(model(),*sub());mark=0;refreshMarks();refreshEditor();markDirty();
     });
     auto *body=new QWidget;editorLayout=new QVBoxLayout(body);editorLayout->setContentsMargins(0,0,0,0);settings->addWidget(body);settings->addStretch();
-    auto *emotionScroll=new QScrollArea;emotionScroll->setWidgetResizable(true);pages->addTab(emotionScroll,T("Эмоции","Emotions"));
-    auto *emotionBody=new QWidget;emotionLayout=new QVBoxLayout(emotionBody);emotionScroll->setWidget(emotionBody);
-    button(T("+ Эмоция","+ Emotion"),emotionLayout,[this]{addEmotion();});
-    button(T("Вернуться к основной","Return to base"),emotionLayout,[this]{engine.clearEmotion();});
-    emotionLayout->addWidget(helpLabel(T("Горячие клавиши OBS","OBS hotkeys"),T("Откройте Настройки OBS → Горячие клавиши. В поиске введите PNG-Mizer. Сочетания сохраняет OBS в текущем профиле. Эмоции другой модели не активируются.","Open OBS Settings → Hotkeys and search for PNG-Mizer. OBS saves key bindings in the current profile. Emotions from another model cannot be activated.")));
     pages->addTab(generalScroll,T("Модель","Model"));
     auto *layerScroll=new QScrollArea;layerScroll->setWidgetResizable(true);pages->addTab(layerScroll,T("Аксессуары и части","Accessories and parts"));
     auto *layerBody=new QWidget;layerLayout=new QVBoxLayout(layerBody);layerScroll->setWidget(layerBody);
@@ -400,7 +432,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
         }
         stats->setTextFormat(Qt::PlainText);stats->setText(report);
     });
-    connect(pages,&QTabWidget::currentChanged,stats,[poll](int page){if(page==4)poll->start();else poll->stop();});
+    connect(pages,&QTabWidget::currentChanged,stats,[poll](int page){if(page==3)poll->start();else poll->stop();});
     button(T("Добавить из пакета","Add from package"),libraryLayout,[this]{module(false);});
     button(T("Экспорт дополнения","Export add-on"),libraryLayout,[this]{module(true);});
     connect(previewToggle,&QCheckBox::toggled,this,[this](bool on){preview->setVisible(on);updateActivity();});
@@ -425,12 +457,12 @@ void Window::closeEvent(QCloseEvent *e){
     if(resolveDirty())QWidget::closeEvent(e);else e->ignore();
 }
 void Window::updateActivity(){
-    engine.monitoring=isVisible()&&pages->currentIndex()==4;
+    engine.monitoring=isVisible()&&pages->currentIndex()==3;
     for(auto &t:outputs.snapshot())t.player->monitoring=engine.monitoring.load();
-    const bool full=isVisible()&&(previewToggle->isChecked()||pages->currentIndex()==0||pages->currentIndex()==4);
-    const bool buttonsOnly=isVisible()&&!full&&pages->currentIndex()==1;
+    const bool full=isVisible()&&(previewToggle->isChecked()||pages->currentIndex()==0||pages->currentIndex()==3);
+
     engine.previewOpen=full;
-    if(full||buttonsOnly){uiTimer.setInterval(full?(previewToggle->isChecked()?33:50):200);uiTimer.start();updatePreview();}else uiTimer.stop();
+    if(full){uiTimer.setInterval(previewToggle->isChecked()?33:50);uiTimer.start();updatePreview();}else uiTimer.stop();
     engine.reconnectAudio();
 }
 void Window::refreshModels(){
@@ -540,8 +572,8 @@ void Window::refreshMarks(){
     const auto effective=sub()?resolveProfile(model(),sub()->id).levels[size_t(mark)]:level();
     for(const auto &idle:effective.idle)if(!idle.enabled)++count;
     inactive->setText(T("Показать неактивные","Show inactive")+QString(" (%1)").arg(count));
-    if(section==1)refreshEmotions();
-    if(section==3||section==4)refreshLayers();
+    refreshEmotions();
+    if(section==2||section==3)refreshLayers();
     meter->marks.clear();for(auto &l:profile().levels)meter->marks.push_back(l.db);
     meter->selected=mark;meter->editable=true;meter->inherited=sub()&&sub()->inheritMarkers;meter->update();
     inheritedStyle(thresholdBox,sub()&&sub()->inheritMarkers);
@@ -564,17 +596,17 @@ void Window::restoreEdit(bool redo){
     engine.clearEmotion();if(sub())engine.triggerEmotion(draft.id,sub()->id);
 }
 void Window::dragEnterEvent(QDragEnterEvent *e){
-    if(section!=3&&section!=4)return;
+    if(section!=2&&section!=3)return;
     for(auto &url:e->mimeData()->urls())if(url.isLocalFile()&&url.toLocalFile().endsWith(".png",Qt::CaseInsensitive)){e->acceptProposedAction();return;}
 }
 void Window::dropEvent(QDropEvent *e){
-    if(section!=3&&section!=4)return;
+    if(section!=2&&section!=3)return;
     bool added=false;
     for(auto &url:e->mimeData()->urls()){
         auto path=url.toLocalFile();if(!path.endsWith(".png",Qt::CaseInsensitive))continue;
         Layer l;l.image=store.importPng(draft,path);if(l.image.empty())continue;
         l.id=QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
-        l.name=QFileInfo(path).completeBaseName().left(100).toStdString();l.part=l.enabled=section==4;
+        l.name=QFileInfo(path).completeBaseName().left(100).toStdString();l.part=l.enabled=section==3;
         draft.layers.push_back(std::move(l));added=true;
     }
     if(added){refreshLayers();markDirty();e->acceptProposedAction();}
@@ -583,7 +615,7 @@ void Window::batchLayers(){
     QDialog dialog(this);dialog.setWindowTitle(T("Групповая правка","Batch edit"));
     auto *layout=new QVBoxLayout(&dialog);auto *list=new QListWidget;layout->addWidget(list);
     for(size_t n=0;n<draft.layers.size();++n){
-        auto &l=draft.layers[n];if(l.part!=(section==4))continue;
+        auto &l=draft.layers[n];if(l.part!=(section==3))continue;
         auto *item=new QListWidgetItem(qs(l.name),list);item->setData(Qt::UserRole,int(n));item->setCheckState(Qt::Unchecked);
     }
     auto *x=number(0,-8192,8192,1,1," px"),*y=number(0,-8192,8192,1,1," px");
@@ -693,7 +725,7 @@ void Window::activate(int i){
 void Window::refreshEditBox(){
     QSignalBlocker guard(editBox);while(editBox->count())editBox->removeTab(0);editBox->addTab(T("Основная модель","Base model"));
     for(const auto &s:model().submodels)editBox->addTab(qs(s.name));
-    editBox->setCurrentIndex(editSub+1);
+    editBox->setCurrentIndex(editSub+1);refreshEmotions();
 }
 void Window::selectEditor(int i){
     if(i>=int(model().submodels.size())||i< -1)return;
@@ -847,7 +879,7 @@ void Window::ensureOwnIdle(){
     auto &l=level();l.idle=effective.idle;l.groupMin=effective.groupMin;l.groupMax=effective.groupMax;l.ownIdle=true;
 }
 void Window::refreshEditor(){
-    const int previousTab=section==2?1:0;
+    const int previousTab=section==1?1:0;
     if(editor){
         // Старые поля не должны сохранять данные уже выбранной новой модели.
         for(auto *child:editor->findChildren<QObject*>())QObject::disconnect(child,nullptr,this,nullptr);
@@ -1121,13 +1153,13 @@ void Window::addEmotion(){
     Submodel s;static_cast<VoiceProfile&>(s)=model();s.levels.clear();
     s.id=QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();s.name=name.toStdString();
     syncMarkers(model(),s);selectEditor(-1);model().submodels.push_back(std::move(s));
-    selectEditor(int(model().submodels.size())-1);refreshEmotions();markDirty();findChild<QTabBar*>("navigation")->setCurrentIndex(0);
+    markDirty();selectEditor(int(model().submodels.size())-1);
 }
 void Window::addLayer(bool sequence){
-    Layer l;l.part=section==4;l.enabled=l.part;l.id=QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
+    Layer l;l.part=section==3;l.enabled=l.part;l.id=QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
     l.name=((l.part?T("Часть ","Part "):T("Аксессуар ","Accessory "))+QString::number(model().layers.size()+1)).toStdString();
     if(sequence){
-        auto result=editAnimation(this,store,model(),{},{},false,&l);if(!result||result->empty())return;
+        auto result=editAnimation(this,store,model(),{},{},false,&l,level().db,sub()?sub()->id:std::string{});if(!result||result->empty())return;
         l.animation=std::move(*result);l.image=l.animation.front().image;
     }else if(!importMedia(this,store,model(),selectMedia(this),l.image,l.animation))return;
     model().layers.push_back(std::move(l));refreshLayers();markDirty();
@@ -1205,7 +1237,7 @@ void Window::layerOptions(QVBoxLayout *box,size_t n){
             event().image=tmp.image;event().animation=std::move(tmp.animation);refreshLayers();markDirty();
         });
         button(T("Кадры","Frames"),media,[this,event,n]{
-            auto result=editAnimation(this,store,model(),event().animation,event().image,false,&model().layers[n]);
+            auto result=editAnimation(this,store,model(),event().animation,event().image,false,&model().layers[n],level().db,sub()?sub()->id:std::string{});
             if(!result||result->empty())return;
             event().animation=std::move(*result);event().image=event().animation.front().image;refreshLayers();markDirty();
         });
@@ -1246,10 +1278,10 @@ void Window::refreshLayers(){
     }
     layerPanel=new QWidget;layerLayout->addWidget(layerPanel);
     auto *list=new QVBoxLayout(layerPanel);list->setContentsMargins(0,0,0,0);list->setSpacing(5);
-    if(std::none_of(draft.layers.begin(),draft.layers.end(),[this](auto &v){return v.part==(section==4);}))
+    if(std::none_of(draft.layers.begin(),draft.layers.end(),[this](auto &v){return v.part==(section==3);}))
         list->addWidget(new QLabel(T("Перетащите сюда PNG или добавьте кадры","Drop PNG files here or add frames")));
     for(size_t n=0;n<model().layers.size();++n){
-        const auto &l=model().layers[n];if(l.part!=(section==4))continue;if(!inactive->isChecked()&&!l.allows(level().db))continue;auto *card=cardBody(list,"layer/"+qs(l.id),qs(l.name),l.image);auto *box=new QVBoxLayout(card);
+        const auto &l=model().layers[n];if(l.part!=(section==3))continue;if(!inactive->isChecked()&&!l.allows(level().db))continue;auto *card=cardBody(list,"layer/"+qs(l.id),qs(l.name),l.image);auto *box=new QVBoxLayout(card);
         auto *row=new QHBoxLayout;box->addLayout(row);row->addWidget(thumbnail(store,model(),l.image));
         if(!l.allows(level().db))button(T("Включить на этом уровне","Enable for this level"),box,[this,n]{
             model().layers[n].markers.insert(level().db);markDirty();refreshMarks();
@@ -1267,7 +1299,7 @@ void Window::refreshLayers(){
             auto &l=model().layers[n];l.image=std::move(image);l.animation=std::move(clip);refreshLayers();markDirty();
         });
         button(T("Редактор кадров","Frame editor"),media,[this,n]{
-            auto &l=model().layers[n];auto result=editAnimation(this,store,model(),l.animation,l.image,false,&l);if(!result||result->empty())return;
+            auto &l=model().layers[n];auto result=editAnimation(this,store,model(),l.animation,l.image,false,&l,level().db,sub()?sub()->id:std::string{});if(!result||result->empty())return;
             l.animation=std::move(*result);l.image=l.animation.front().image;refreshLayers();markDirty();
         });
         auto *behind=new QCheckBox(T("Позади модели","Behind avatar"));behind->setChecked(l.behind);box->addWidget(behind);
@@ -1452,59 +1484,10 @@ void Window::refreshQuickIdle(bool force){
     }
 }
 void Window::refreshEmotions(){
-    emotionButtons.clear();
-    if(emotionPanel){
-        for(auto *child:emotionPanel->findChildren<QObject*>())QObject::disconnect(child,nullptr,this,nullptr);
-        emotionLayout->removeWidget(emotionPanel);emotionPanel->hide();emotionPanel->deleteLater();
-    }
-    emotionPanel=new QWidget;emotionLayout->addWidget(emotionPanel);
-    auto *list=new QVBoxLayout(emotionPanel);list->setContentsMargins(0,0,0,0);
-    if(model().submodels.empty())list->addWidget(new QLabel(T("Пока нет эмоций.","No emotions yet.")));
-    for(size_t n=0;n<model().submodels.size();++n){
-        const auto &em=model().submodels[n];
-        if(!inactive->isChecked()&&std::none_of(em.levels.begin(),em.levels.end(),[this](const Level &l){return l.db==level().db;}))continue;
-        auto *card=cardBody(list,"emotion/"+qs(em.id),qs(em.name),em.levels.empty()?std::string{}:em.levels.front().image);auto *layout=new QVBoxLayout(card);
-        auto resolved=resolveProfile(model(),em.id);
-        const auto match=std::find_if(resolved.levels.begin(),resolved.levels.end(),[this](auto &l){return l.db==level().db;});
-        if(match==resolved.levels.end())button(T("Добавить этот уровень","Add this level"),layout,[this,n]{
-            auto &levels=model().submodels[n].levels;
-            Level added;added.db=level().db;
-            levels.insert(std::lower_bound(levels.begin(),levels.end(),added.db,[](auto &l,int db){return l.db<db;}),added);
-            markDirty();refreshMarks();
-        });
-        auto *row=new QHBoxLayout;layout->addLayout(row);
-        row->addWidget(thumbnail(store,model(),match==resolved.levels.end()?std::string{}:match->image));
-        auto *activateButton=new QPushButton(qs(em.name));activateButton->setCheckable(true);row->addWidget(activateButton,1);
-        emotionButtons.emplace(em.id,activateButton);
-        connect(activateButton,&QPushButton::clicked,this,[this,id=em.id]{engine.triggerEmotion(model().id,id);});
-        auto *hold=new QPushButton(T("Удерживать","Hold"));row->addWidget(hold);
-
-        connect(hold,&QPushButton::pressed,this,[this,id=em.id]{engine.holdSubmodel(model().id,id,true);});
-        connect(hold,&QPushButton::released,this,[this,id=em.id]{engine.holdSubmodel(model().id,id,false);});
-        auto *actions=new QHBoxLayout;layout->addLayout(actions);
-        button(T("Настроить","Edit"),actions,[this,n]{selectEditor(int(n));findChild<QTabBar*>("navigation")->setCurrentIndex(0);});
-        button(T("Копия","Copy"),actions,[this,n]{
-            auto copy=model().submodels[n];copy.id=QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();copy.name+=T(" (копия)"," (copy)").toStdString();
-            selectEditor(-1);model().submodels.push_back(std::move(copy));selectEditor(int(model().submodels.size())-1);refreshEmotions();markDirty();
-        });
-        button(T("Имя","Name"),actions,[this,n]{
-            bool ok=false;auto name=QInputDialog::getText(this,T("Имя эмоции","Emotion name"),T("Название","Name"),QLineEdit::Normal,qs(model().submodels[n].name),&ok).trimmed();
-            if(ok&&!name.isEmpty()){model().submodels[n].name=name.toStdString();refreshEditBox();refreshEmotions();markDirty();}
-        });
-        if(!em.defaultImage.empty())button(T("Сброс старого PNG","Clear legacy PNG"),layout,[this,n]{model().submodels[n].defaultImage.clear();refreshEditor();refreshEmotions();markDirty();});
-        button(T("Удалить","Delete"),actions,[this,n]{
-            if(QMessageBox::question(this,T("Удалить эмоцию","Delete emotion"),T("Удалить эмоцию?","Delete emotion?"))!=QMessageBox::Yes)return;
-            selectEditor(-1);auto &v=model().submodels;v.erase(v.begin()+n);refreshEditBox();refreshEmotions();markDirty();
-        });
-    }
-    list->addStretch();
+    emotionActions->setEnabled(sub()!=nullptr);
+    clearLegacy->setVisible(sub()&&!sub()->defaultImage.empty());
 }
 void Window::updatePreview(){
-    if(!previewToggle->isChecked()&&pages->currentIndex()==1){
-        const auto active=engine.activeEmotion();
-        for(auto &[id,b]:emotionButtons)if(b->isChecked()!=(id==active)){QSignalBlocker guard(b);b->setChecked(id==active);}
-        return;
-    }
     const auto next=engine.preview();
     const auto &old=preview->data;
     const bool layersChanged=next.layers.size()!=old.layers.size()||!std::equal(next.layers.begin(),next.layers.end(),old.layers.begin(),[](const auto &a,const auto &b){
@@ -1514,7 +1497,6 @@ void Window::updatePreview(){
         next.frame.scale!=old.frame.scale||next.frame.dx!=old.frame.dx||next.frame.dy!=old.frame.dy||next.frame.angle!=old.frame.angle;
     preview->data=next;
     if(preview->isVisible()&&changed)preview->update();
-    for(auto &[id,b]:emotionButtons)if(b->isChecked()!=(id==next.frame.emotionId)){QSignalBlocker guard(b);b->setChecked(id==next.frame.emotionId);}
     const int newLevel=(sub()?sub()->id:std::string{})==next.frame.emotionId?int(next.frame.level):-1;
     const bool meterChanged=int(meter->db)!=int(next.frame.db)||meter->level!=newLevel;
     meter->db=next.frame.db;meter->level=newLevel;if(meter->isVisible()&&meterChanged)meter->update();

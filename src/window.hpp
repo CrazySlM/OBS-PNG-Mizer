@@ -104,11 +104,12 @@ private:
     QLabel *status;
     QCheckBox *previewToggle;
     QTabWidget *pages;
-    QVBoxLayout *emotionLayout;
+    QWidget *emotionActions;
+    QPushButton *clearLegacy;
     QWidget *emotionPanel=nullptr;
     QVBoxLayout *layerLayout;
     QWidget *layerPanel=nullptr;
-    std::map<std::string,QPushButton*> emotionButtons;
+
     QPointer<QWidget> quickDock;
     QVBoxLayout *quickLayout=nullptr,*quickIdleLayout=nullptr,*quickLayerLayout=nullptr;
     std::string quickModelId,quickEmotionId;
