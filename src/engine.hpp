@@ -33,14 +33,20 @@ public:
     std::string activeEmotion();
     uint32_t width() const { return uint32_t(dimensions.load(std::memory_order_relaxed)>>32); }
     uint32_t height() const { return uint32_t(dimensions.load(std::memory_order_relaxed)); }
+    std::atomic<bool> paused{false};
     std::atomic<bool> monitoring{false};
-    std::atomic<uint64_t> stepUs{0},loadMs{0};
+    std::atomic<uint64_t> stepUs{0},loadMs{0},gpuNs{0},renderUs{0};
+    std::atomic<size_t> previewBytes{0};
     uint64_t loadStarted=0;
     std::atomic<int> signalDb{-60};
     std::atomic<int> testDb{-61};
     std::atomic<int> visible{0};
     std::atomic<bool> previewOpen{false};
 private:
+    gs_timer_t *gpuTimer=nullptr;
+    gs_timer_range_t *gpuRange=nullptr;
+    uint64_t sampledAt=0;
+    bool pendingSample=false;
     struct Request { Model model; QString dir; unsigned revision=0; };
     struct Bitmap { std::once_flag ready; QImage image; };
     struct Decoded { Request request; std::map<std::string,std::shared_ptr<Bitmap>> images; };

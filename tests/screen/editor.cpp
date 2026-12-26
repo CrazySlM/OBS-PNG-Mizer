@@ -54,6 +54,7 @@ int main(int argc,char **argv){
             m.levels[j].image=store.importPng(m,path);if(m.levels[j].image.empty())return 3;
             m.levels[j].label=labels[j].toStdString();
         }
+        Layer arm;arm.id="arm";arm.name="Рука";arm.part=true;arm.enabled=true;arm.image=m.levels[0].image;arm.animation={{arm.image,.12},{arm.image,.12}};arm.animation[1].offset.angle=20;m.layers.push_back(arm);
         if(!store.save(m))return 4;
         if(n==1)store.saveActive(m.id);
     }

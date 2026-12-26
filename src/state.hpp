@@ -192,6 +192,7 @@ private:
     struct TimedIdle {size_t index;double left;};
     std::vector<TimedIdle> timers;
     Playback basePlayback,idlePlayback;
+    std::array<std::vector<uint8_t>,61> bags;
     std::array<uint8_t,61> lastVariant{}; // One index per marker (-60..0 dB).
     int variationMode=defaultVariationMode;
     double variationElapsed=0,variationSeconds=defaultVariationMs/1000.;

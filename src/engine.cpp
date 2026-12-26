@@ -34,7 +34,10 @@ Engine::~Engine(){
     if(meter){obs_volmeter_remove_callback(meter,volume,this);obs_volmeter_detach_source(meter);obs_volmeter_destroy(meter);}
     if(audio)obs_weak_source_release(audio);
     if(worker.valid())worker.wait();
-    obs_enter_graphics();clearTextures(textures);clearTextures(staging);obs_leave_graphics();
+    obs_enter_graphics();
+    if(gpuTimer)gs_timer_destroy(gpuTimer);
+    if(gpuRange)gs_timer_range_destroy(gpuRange);
+    clearTextures(textures);clearTextures(staging);obs_leave_graphics();
 }
 void Engine::volume(void *p,const float*,const float *values,const float*){
     auto &self=*static_cast<Engine*>(p);
@@ -229,7 +232,9 @@ void Engine::processLoad(){
             uploading->images.erase(it);
         }
         if(uploading->images.empty()){
-            clearTextures(textures);textures.swap(staging);loadMs=(os_gettime_ns()-loadStarted)/1000000;applyRequest(std::move(uploading->request));uploading.reset();
+            clearTextures(textures);textures.swap(staging);
+            size_t bytes=0;for(auto &entry:textures)bytes+=size_t(entry.second.preview.sizeInBytes());
+            previewBytes=bytes;loadMs=(os_gettime_ns()-loadStarted)/1000000;applyRequest(std::move(uploading->request));uploading.reset();
             // Размер OBS публикуем только после полной загрузки, вместе с новым набором текстур.
             dimensions.store((uint64_t(current.model.width)<<32)|uint64_t(current.model.height),std::memory_order_release);
 
@@ -253,7 +258,7 @@ void Engine::tick(float seconds){
         obs_leave_graphics();
     }
     std::lock_guard guard(mutex);
-    if(visible.load()>0||previewOpen.load()){
+    if(!paused.load()&&(visible.load()>0||previewOpen.load())){
         elapsed+=seconds;
         if(elapsed>=1./30.){
             const uint64_t stamp=lastAudio.load(std::memory_order_acquire);
@@ -269,6 +274,22 @@ void Engine::render(gs_effect_t *effect){
     auto it=textures.find(frame.image);
     if(it==textures.end())it=textures.find(profile.levels.front().image);
     if(!effect||(it==textures.end()&&layerPlayer.visible().empty()&&frame.objects.empty()))return;
+    // Request one GPU sample each second. Read it on a later frame.
+    const auto begin=monitoring.load()?os_gettime_ns():0;
+    bool sample=false;
+    if(begin&&begin-sampledAt>=1000000000ULL){
+        if(!gpuTimer)gpuTimer=gs_timer_create();
+        if(!gpuRange)gpuRange=gs_timer_range_create();
+        if(pendingSample){
+            uint64_t ticks=0,frequency=0;bool disjoint=true;
+            if(gs_timer_range_get_data(gpuRange,&disjoint,&frequency)&&!disjoint&&frequency&&gs_timer_get_data(gpuTimer,&ticks))
+                gpuNs=uint64_t(double(ticks)*1e9/double(frequency));
+            else gpuNs=0;
+            pendingSample=false;
+        }
+        sampledAt=begin;
+        if(gpuTimer&&gpuRange){gs_timer_range_begin(gpuRange);gs_timer_begin(gpuTimer);sample=true;}
+    }
     // PNG с premultiplied alpha: та же схема смешивания, что у штатного источника изображений OBS.
     const bool srgb=gs_framebuffer_srgb_enabled();
     gs_enable_framebuffer_srgb(true);gs_blend_state_push();gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);
@@ -312,6 +333,8 @@ void Engine::render(gs_effect_t *effect){
         gs_matrix_translate3f(-w/2,-h,0);draw(t->second);gs_matrix_pop();
     }
     gs_matrix_pop();gs_blend_state_pop();gs_enable_framebuffer_srgb(srgb);
+    if(sample){gs_timer_end(gpuTimer);gs_timer_range_end(gpuRange);pendingSample=true;}
+    if(begin)renderUs=(os_gettime_ns()-begin)/1000;
 }
 std::string Engine::activeEmotion(){
     std::lock_guard<std::mutex> lock(mutex);

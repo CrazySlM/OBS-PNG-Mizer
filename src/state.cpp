@@ -301,10 +301,13 @@ void State::chooseVariation(const Level &l){
     if(active>=lastVariant.size()||l.variations.empty()||l.image.empty())return;
     auto &last=lastVariant[active];
     const size_t count=1+l.variations.size();
-    // Draw uniformly, skipping the previous index when this marker has been seen.
-    auto next=std::uniform_int_distribution<size_t>(0,count-1-(last<count))(rng);
-    if(next>=last)++next;
-    last=static_cast<uint8_t>(next);
+    auto &bag=bags[active];
+    if(bag.empty()){
+        for(size_t n=0;n<count;++n)bag.push_back(static_cast<uint8_t>(n));
+        std::shuffle(bag.begin(),bag.end(),rng);
+        if(bag.back()==last)std::swap(bag.back(),bag.front());
+    }
+    last=bag.back();bag.pop_back();
 }
 void State::enter(const VoiceProfile &m,size_t level){
     active=level;idleIndex=-1;idleLeft=0;manual=false;idleStarted=false;lowerFor=0;
@@ -345,6 +348,7 @@ bool State::triggerIdle(const VoiceProfile &m,size_t level,size_t index){
     finishIdle(m);startIdle(m,level,index,true);return true;
 }
 void State::reset(const VoiceProfile &m) {
+    for(auto &bag:bags)bag.clear();
     lastVariant.fill(255);filtered=-60;clock=0;enter(m,0);
 }
 Frame State::step(const VoiceProfile &m, double db, double dt) {
