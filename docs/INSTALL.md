@@ -1,10 +1,10 @@
 # Установка OBS-PNG-Mizer
 
 1. Закройте OBS Studio.
-2. Скачайте OBS-PNG-Mizer-v1.2.1-obs-33.0.3-windows-x64.zip из [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases). Если используете Actions, сначала извлеките этот ZIP из архива Artifacts.
-3. Распакуйте OBS-PNG-Mizer-v1.2.1-obs-33.0.3-windows-x64.zip. Скопируйте папки obs-plugins и data из него в корневую папку установленного OBS (обычно C:\Program Files\obs-studio). Подтвердите объединение папок.
+2. Скачайте OBS-PNG-Mizer-v2.0.0-obs-33.0.3-windows-x64.zip из [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases). Если используете Actions, сначала извлеките этот ZIP из архива Artifacts.
+3. Распакуйте OBS-PNG-Mizer-v2.0.0-obs-33.0.3-windows-x64.zip. Скопируйте папки obs-plugins и data из него в корневую папку установленного OBS (обычно C:\Program Files\obs-studio). Подтвердите объединение папок.
 4. Запустите OBS, добавьте источник OBS-PNG-Mizer. Откройте редактор через меню «Сервис → OBS-PNG-Mizer», выберите аудио, PNG для молчания и создайте метки.
-5. Для IDLE нажмите «+ IDLE», задайте интервалы и длительность. Для дыхания и дрожания откройте вкладку «Громкость и движение».
+5. Для моргания откройте Анимации, задайте интервалы и длительность. Для дыхания и дрожания откройте вкладку Громкость.
 
 Если источник отсутствует или OBS аварийно завершается, закройте приложение и удалите obs-plugins/64bit/obs-png-mizer.dll и data/obs-plugins/obs-png-mizer из каталога OBS. Настройки моделей находятся в пользовательской папке конфигурации OBS, их удалять не нужно. Лог доступен через «Справка → Файлы журнала».
 

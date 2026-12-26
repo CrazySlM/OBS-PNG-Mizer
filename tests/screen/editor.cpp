@@ -76,6 +76,15 @@ int main(int argc,char **argv){
         auto *nav=window.findChild<QTabBar*>("navigation",Qt::FindDirectChildrenOnly);
         if(!nav||nav->count()!=7){app.exit(10);return;}
         for(int i=6;i>=0;--i){nav->setCurrentIndex(i);if(engine.testDb.load()!=-30){app.exit(11);return;}}
+        nav->setCurrentIndex(4);
+        auto foldButton=[&]()->QPushButton*{
+            for(auto *b:window.findChildren<QPushButton*>("foldToggle"))if(b->isVisible())return b;
+            return nullptr;
+        };
+        auto *fold=foldButton();if(!fold||fold->isChecked()){app.exit(14);return;}
+        fold->click();nav->setCurrentIndex(3);nav->setCurrentIndex(4);
+        fold=foldButton();if(!fold||!fold->isChecked()){app.exit(15);return;}
+        nav->setCurrentIndex(0);
         MeterWidget *meter=nullptr;for(auto *w:window.findChildren<QWidget*>())if(auto *m=dynamic_cast<MeterWidget*>(w))meter=m;
         if(!meter){app.exit(12);return;}
         meter->moveMark(2,-20);
