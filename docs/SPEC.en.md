@@ -10,7 +10,7 @@ Target: native C++17/Qt plugin for OBS Studio 33.0.3 on Windows x64. Minimize CP
 - PNG emotions with manual toggle or duration, reset, OBS native hotkeys and stable model/emotion IDs. Voice state continues underneath.
 - Independent model canvas width and height 16–4096 px. Legacy models default to 512×512. Size from silent PNG and explicit Apply; preserve image aspect ratio, transparent padding, bottom-center alignment. Publish native source dimensions with the completed replacement texture set. Preview uses actual aspect ratio and shows estimated GPU texture memory. Warn when applying size estimated above 1 GiB.
 - Russian and English UI, FAQ, hover question marks, hotkey labels, and project documentation. Global Auto (OBS), Russian or English; restart required. User-created names remain unchanged.
-- Asynchronous PNG decode, cached GPU textures, no per-frame disk access, no browser, no network. Hidden sources do not animate; closed dock does not update the preview.
+- Asynchronous PNG decode, cached GPU textures, no per-frame disk access, no browser. Only the optional update check contacts GitHub. Hidden sources do not animate; closed dock does not update the preview.
 - No GIF, video, sprite sheets or Twitch integration.
 
 ## Acceptance criteria

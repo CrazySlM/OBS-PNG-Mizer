@@ -19,10 +19,12 @@ struct Overlay {
     double x=0,y=0,scale=1,angle=0;
     int opacity=100;
 };
+struct Pose { double x=0,y=0,scale=1,angle=0; };
 struct AnimationFrame {
     std::string image;
     double seconds=.12;
     std::vector<Overlay> objects{};
+    Pose offset{};
 };
 using Animation=std::vector<AnimationFrame>;
 double animationDuration(const Animation &clip);
@@ -78,9 +80,11 @@ struct Submodel : VoiceProfile {
 };
 // Слой использует тот же холст и общую матрицу движения, что и аватар.
 enum class LayerTrigger { Manual, Emotion, Volume, Both };
-struct Pose { double x=0,y=0,scale=1,angle=0; };
 struct LayerIdle : Idle { bool reveal=false,keep=true; };
 struct Layer {
+    bool part=false;
+    std::string parent;
+    double pivotX=0,pivotY=0; // Relative to bottom centre, in canvas pixels
     bool restricted=false,followShake=true,followBreath=true,followSway=true;
     std::set<int> markers;
     std::map<int,Pose> poses;
@@ -98,6 +102,8 @@ struct Layer {
     std::string emotionId; // Empty = base model.
     int minDb=-60,maxDb=0; // Inclusive active threshold (not raw microphone peak).
 };
+Pose compose(Pose parent,Pose local);
+Pose around(Pose pose,double x,double y);
 struct Model : VoiceProfile {
     int variationMode=defaultVariationMode,variationMs=defaultVariationMs; // 0 timer, 1 entry, 2 both
 
@@ -139,6 +145,7 @@ struct Playback {size_t index=0;double passed=0;void reset(){index=0;passed=0;}
 class LayerPlayer {
 public:
     struct Item {size_t index; Playback playback; std::string image;};
+    Pose world(const Model &,const Item &) const;
     void bind(const Model &old,const Model &model);
     void toggle(const Model &m,const std::string &id);
     void hold(const Model &m,const std::string &id,bool pressed);
@@ -185,6 +192,7 @@ private:
     struct TimedIdle {size_t index;double left;};
     std::vector<TimedIdle> timers;
     Playback basePlayback,idlePlayback;
+    std::array<std::vector<uint8_t>,61> bags;
     std::array<uint8_t,61> lastVariant{}; // One index per marker (-60..0 dB).
     int variationMode=defaultVariationMode;
     double variationElapsed=0,variationSeconds=defaultVariationMs/1000.;

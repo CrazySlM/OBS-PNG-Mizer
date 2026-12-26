@@ -66,7 +66,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: editor-capture
-          path: editor-1.3.png
+          path: editor-2.0.png
           if-no-files-found: error
   windows:
     needs: [core-tests, compatibility-targets]
@@ -132,13 +132,13 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item docs/INSTALL.md package/INSTALL.md
           Copy-Item docs/INSTALL.en.md package/INSTALL.en.md
-          Compress-Archive -Path package/* -DestinationPath OBS-PNG-Mizer-v1.3.0-obs-${{ matrix.obs }}-windows-x64.zip
+          Compress-Archive -Path package/* -DestinationPath OBS-PNG-Mizer-v2.0.0-obs-${{ matrix.obs }}-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: OBS-PNG-Mizer-v1.3.0-obs-${{ matrix.obs }}-windows-x64
-          path: OBS-PNG-Mizer-v1.3.0-obs-${{ matrix.obs }}-windows-x64.zip
+          name: OBS-PNG-Mizer-v2.0.0-obs-${{ matrix.obs }}-windows-x64
+          path: OBS-PNG-Mizer-v2.0.0-obs-${{ matrix.obs }}-windows-x64.zip
           if-no-files-found: error
-  publish-v130:
+  publish-v200:
     # Публикация стабильного релиза только из main после успешной сборки.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: windows
@@ -151,7 +151,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: OBS-PNG-Mizer-v1.3.0-obs-33.0.3-windows-x64
+          name: OBS-PNG-Mizer-v2.0.0-obs-33.0.3-windows-x64
           path: dist
       - uses: actions/download-artifact@v4
         with:
@@ -163,7 +163,7 @@ jobs:
         run: |
           python - <<'PY'
           import struct, zipfile
-          with zipfile.ZipFile("dist/OBS-PNG-Mizer-v1.3.0-obs-33.0.3-windows-x64.zip") as package:
+          with zipfile.ZipFile("dist/OBS-PNG-Mizer-v2.0.0-obs-33.0.3-windows-x64.zip") as package:
               assert package.testzip() is None
               dll = package.read("obs-plugins/64bit/obs-png-mizer.dll")
               offset = struct.unpack_from("<I", dll, 60)[0]
@@ -171,10 +171,10 @@ jobs:
               assert struct.unpack_from("<H", dll, offset+4)[0] == 0x8664
               assert "source.zip" in package.namelist()
           PY
-          if gh release view v1.3.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view v2.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; not overwriting published artifacts."
           else
-            gh release create v1.3.0 dist/editor-1.3.png dist/OBS-PNG-Mizer-v1.3.0-obs-33.0.3-windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "OBS-PNG-Mizer v1.3.0" --notes-file docs/RELEASE-1.3.0.md
+            gh release create v2.0.0 dist/editor-2.0.png dist/OBS-PNG-Mizer-v2.0.0-obs-33.0.3-windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "OBS-PNG-Mizer v2.0.0" --notes-file docs/RELEASE-2.0.0.md
           fi
-          gh release view v1.3.0 --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,tagName,assets
+          gh release view v2.0.0 --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,tagName,assets
 

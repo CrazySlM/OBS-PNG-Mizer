@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../../src/window.hpp"
 #include <QApplication>
+#include <QDialog>
+#include <QEnterEvent>
+#include "../../src/animation_dialog.hpp"
+#include "../../src/i18n.hpp"
 #include <QTemporaryDir>
 #include <QPainter>
 #include <QTimer>
@@ -54,6 +58,8 @@ int main(int argc,char **argv){
             m.levels[j].image=store.importPng(m,path);if(m.levels[j].image.empty())return 3;
             m.levels[j].label=labels[j].toStdString();
         }
+        Layer arm;arm.id="arm";arm.name="Рука";arm.part=true;arm.enabled=true;arm.image=m.levels[0].image;arm.animation={{arm.image,.12},{arm.image,.12}};arm.animation[1].offset.angle=20;m.layers.push_back(arm);
+        Submodel em;em.id="happy";em.name="Радость";syncMarkers(m,em);m.submodels.push_back(em);
         if(!store.save(m))return 4;
         if(n==1)store.saveActive(m.id);
     }
@@ -64,7 +70,7 @@ int main(int argc,char **argv){
     QTimer::singleShot(400,&window,[&]{
         if(engine.testDb.load()!=-30||engine.preview().image.isNull()){app.exit(6);return;}
         auto image=window.grab().toImage();
-        if(image.width()<1200||!image.save("editor-1.3.png")){app.exit(7);return;}
+        if(image.width()<1200||!image.save("editor-2.0.png")){app.exit(7);return;}
         auto *slider=window.findChild<QSlider*>("simulation");
         auto *library=window.findChild<QListWidget*>();
         if(!slider||slider->value()!=-30||!library||library->count()!=2){app.exit(8);return;}
@@ -72,15 +78,64 @@ int main(int argc,char **argv){
             const auto name=library->item(row)->text();
             if(name!="Модель 01"&&name!="Модель 02"){app.exit(9);return;}
         }
-        auto *nav=window.findChild<QTabBar*>(QString(),Qt::FindDirectChildrenOnly);
-        if(!nav||nav->count()!=7){app.exit(10);return;}
-        for(int i=6;i>=0;--i){nav->setCurrentIndex(i);if(engine.testDb.load()!=-30){app.exit(11);return;}}
+        auto *nav=window.findChild<QTabBar*>("navigation",Qt::FindDirectChildrenOnly);
+        if(!nav||nav->count()!=6){app.exit(10);return;}
+        for(int i=5;i>=0;--i){nav->setCurrentIndex(i);if(engine.testDb.load()!=-30){app.exit(11);return;}}
+        auto *manage=window.findChild<QPushButton*>("manageEmotions");
+        auto *strip=window.findChild<QTabBar*>("emotionStrip");
+        if(!manage||!strip||strip->count()!=2){app.exit(16);return;}
+        manage->click();strip->setCurrentIndex(1);
+        if(!manage->isChecked()||engine.testDb.load()!=-30){app.exit(17);return;}
+        strip->setCurrentIndex(0);manage->click();
+        nav->setCurrentIndex(3);
+        auto foldButton=[&]()->QPushButton*{
+            QApplication::processEvents();
+            for(auto *b:window.findChildren<QPushButton*>("foldToggle"))if(b->isVisible())return b;
+            return nullptr;
+        };
+        auto *fold=foldButton();if(!fold||fold->isChecked()){app.exit(14);return;}
+        fold->click();nav->setCurrentIndex(2);nav->setCurrentIndex(3);
+        fold=foldButton();if(!fold||!fold->isChecked()){app.exit(15);return;}
+        nav->setCurrentIndex(0);
         MeterWidget *meter=nullptr;for(auto *w:window.findChildren<QWidget*>())if(auto *m=dynamic_cast<MeterWidget*>(w))meter=m;
         if(!meter){app.exit(12);return;}
         meter->moveMark(2,-20);
         const auto updated=engine.preview();
         if(updated.frame.db!=-20||updated.frame.level!=3){app.exit(13);return;}
-        meter->moveMark(3,-30);app.exit(0);
+        meter->moveMark(3,-30);
+        auto verifyTips=[](Window &w){
+            auto tips=w.findChildren<QLabel*>("instantHelp");
+            if(tips.size()<12)return false;
+            for(auto *tip:tips){
+                QEnterEvent enter(QPointF(2,2),QPointF(2,2),QPointF(20,20));
+                QApplication::sendEvent(tip,&enter);
+                auto *popup=tip->findChild<QLabel*>("helpPopup");
+                if(!popup||popup->text().trimmed().isEmpty()||popup->height()<popup->fontMetrics().height()+18)return false;
+                QEvent leave(QEvent::Leave);QApplication::sendEvent(tip,&leave);
+            }
+            return true;
+        };
+        if(!verifyTips(window)){app.exit(18);return;}
+        englishUi=true;
+        {Engine second;Window english(second,store,nullptr);if(!verifyTips(english)){app.exit(19);return;}}
+        englishUi=false;
+        auto fixture=store.loadAll().front();
+        auto &arm=fixture.layers.front();arm.x=230;
+        bool checked=false;
+        QTimer::singleShot(0,&window,[&]{
+            auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dialog){app.exit(20);return;}
+            auto *toggle=dialog->findChild<QCheckBox*>("showModel");
+            auto *canvas=dialog->findChild<QLabel*>("frameCanvas");
+            if(toggle&&canvas&&toggle->isChecked()){
+                const auto composed=canvas->pixmap().toImage();toggle->click();
+                const auto isolated=canvas->pixmap().toImage();toggle->click();
+                checked=!isolated.isNull()&&isolated!=composed&&canvas->pixmap().toImage()==composed;
+            }
+            dialog->reject();
+        });
+        editAnimation(&window,store,fixture,arm.animation,arm.image,false,&arm,-30);
+        app.exit(checked?0:21);
     });
     return app.exec();
 }

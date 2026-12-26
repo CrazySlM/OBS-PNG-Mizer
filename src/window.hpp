@@ -60,6 +60,8 @@ public:
     ~Window()override;
     QWidget *createEmotionDock();
 protected:
+    void dragEnterEvent(QDragEnterEvent *)override;
+    void dropEvent(QDropEvent *)override;
     void showEvent(QShowEvent*)override;
     void hideEvent(QHideEvent*)override;
     void closeEvent(QCloseEvent*)override;
@@ -68,7 +70,12 @@ private:
     Store store;
     Hotkeys hotkeys;
     std::vector<Model> models;
-    Model draft;
+    Model draft,checkpoint;
+    std::vector<Model> past,future;
+    QPushButton *undoButton,*redoButton;
+    void restoreEdit(bool redo);
+    void batchLayers();
+    bool draggingPart=false;
     bool dirty=false;
     QPushButton *saveButton;
     int index=0, mark=0, editSub=-1;
@@ -76,7 +83,10 @@ private:
     QLineEdit *search;
     QSplitter *panes;
     QHBoxLayout *strip;
-    QComboBox *editBox,*target=nullptr;
+    QTabBar *editBox;
+    QComboBox *target=nullptr;
+    void module(bool exporting);
+    QWidget *cardBody(QVBoxLayout *,QString,QString,const std::string &);
     QCheckBox *inactive;
     int section=0,dragLayer=-1;
     void refreshOutputs();
@@ -94,11 +104,12 @@ private:
     QLabel *status;
     QCheckBox *previewToggle;
     QTabWidget *pages;
-    QVBoxLayout *emotionLayout;
+    QWidget *emotionActions;
+    QPushButton *clearLegacy;
     QWidget *emotionPanel=nullptr;
     QVBoxLayout *layerLayout;
     QWidget *layerPanel=nullptr;
-    std::map<std::string,QPushButton*> emotionButtons;
+
     QPointer<QWidget> quickDock;
     QVBoxLayout *quickLayout=nullptr,*quickIdleLayout=nullptr,*quickLayerLayout=nullptr;
     std::string quickModelId,quickEmotionId;

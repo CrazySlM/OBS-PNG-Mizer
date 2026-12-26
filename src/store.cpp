@@ -46,7 +46,7 @@ QJsonArray encodeAnimation(const Animation &clip){
     QJsonArray a;for(const auto &f:clip){
         QJsonArray objects;
         for(const auto &v:f.objects)objects.append(QJsonObject{{"image",qs(v.image)},{"x",v.x},{"y",v.y},{"scale",v.scale},{"angle",v.angle},{"opacity",v.opacity}});
-        a.append(QJsonObject{{"image",qs(f.image)},{"seconds",f.seconds},{"objects",objects}});
+        a.append(QJsonObject{{"image",qs(f.image)},{"seconds",f.seconds},{"dx",f.offset.x},{"dy",f.offset.y},{"zoom",f.offset.scale},{"rotation",f.offset.angle},{"objects",objects}});
     }
     return a;
 }
@@ -57,6 +57,7 @@ Animation decodeAnimation(const QJsonValue &value){
         const auto o=v.toObject();auto image=safeImage(o.value("image"));
         if(image.empty())continue;
         AnimationFrame f{std::move(image),bounded(o,"seconds",.12,minFrameSeconds,maxFrameSeconds)};
+        f.offset={bounded(o,"dx",0,-8192,8192),bounded(o,"dy",0,-8192,8192),bounded(o,"zoom",1,.01,10),bounded(o,"rotation",0,-360,360)};
         for(const auto &entry:o.value("objects").toArray()){
             if(f.objects.size()>=16)break;
             const auto v=entry.toObject();auto file=safeImage(v.value("image"));
@@ -81,7 +82,7 @@ QJsonObject encodeProfile(const VoiceProfile &m){
 }
 QJsonObject encode(const Model &m){
     auto result=encodeProfile(m);
-    result["schema"]=10;
+    result["schema"]=11;
     result["variationMode"]=m.variationMode;
     result["variationMs"]=m.variationMs;
     result["width"]=m.width;result["height"]=m.height;result["name"]=qs(m.name);result["audioUuid"]=qs(m.audioUuid);
@@ -101,7 +102,7 @@ QJsonObject encode(const Model &m){
             {"image",qs(e.image)},{"animation",encodeAnimation(e.animation)},{"enabled",e.enabled},
             {"min",e.minSeconds},{"max",e.maxSeconds},{"duration",e.duration},{"chance",e.chance},
             {"reveal",e.reveal},{"keep",e.keep}});
-        layers.append(QJsonObject{{"restricted",l.restricted},{"markers",markers},{"poses",poses},{"events",events},
+        layers.append(QJsonObject{{"part",l.part},{"parent",qs(l.parent)},{"pivotX",l.pivotX},{"pivotY",l.pivotY},{"restricted",l.restricted},{"markers",markers},{"poses",poses},{"events",events},
             {"followShake",l.followShake},{"followBreath",l.followBreath},{"followSway",l.followSway},
             {"id",qs(l.id)},{"name",qs(l.name)},{"image",qs(l.image)},{"animation",encodeAnimation(l.animation)},{"x",l.x},{"y",l.y},{"scale",l.scale},{"angle",l.angle},{"behind",l.behind},{"enabled",l.enabled},{"trigger",int(l.trigger)},{"emotionId",qs(l.emotionId)},{"minDb",l.minDb},{"maxDb",l.maxDb}});
     }
@@ -184,6 +185,8 @@ Model decode(const QString &key,const QJsonObject &o){
         static const QRegularExpression valid("^[A-Za-z0-9_-]{1,100}$");
         if(!valid.match(key).hasMatch()||used.contains(key))continue;
         used.insert(key);Layer l;l.id=key.toStdString();l.name=x.value("name").toString().left(100).toStdString();
+        l.part=x.value("part").toBool();l.parent=str(x.value("parent"));
+        l.pivotX=bounded(x,"pivotX",0,-8192,8192);l.pivotY=bounded(x,"pivotY",0,-8192,8192);
         l.image=safeImage(x.value("image"));l.animation=decodeAnimation(x.value("animation"));if(!l.animation.empty())l.image=l.animation.front().image;
         l.x=bounded(x,"x",0,-8192,8192);l.y=bounded(x,"y",0,-8192,8192);l.scale=bounded(x,"scale",1,.01,4);l.angle=bounded(x,"angle",0,-180,180);
         l.behind=x.value("behind").toBool();l.enabled=x.value("enabled").toBool();
@@ -328,7 +331,7 @@ bool Store::importModel(const QString &path,Model &out)const{
     const auto json=QJsonDocument::fromJson(file.read(qint64(length)));
     if(!json.isObject())return false;
     const int schema=json.object().value("schema").toInt();
-    if(schema<4||schema>10)return false;
+    if(schema<4||schema>11)return false;
     auto m=decode(id(),json.object());m.audioUuid=defaultAudio(); // UUID микрофона локален машине; используем локальное значение по умолчанию.
     const auto directoryPath=directory(m);
     if(!QDir().mkpath(directoryPath+"/Images"))return false;

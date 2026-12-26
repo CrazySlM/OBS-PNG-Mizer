@@ -1,6 +1,21 @@
-# OBS-PNG-Mizer | AI model builder | 1.3.0 | MIZERPK1 | schema 10
+# OBS-PNG-Mizer | AI model builder | 2.0.0 | MIZERPK1 | schema 11
 
 Скопируй весь документ вместе с ТЗ и референсами. Рабочий язык ответа выбирай по пользователю.
+
+## Дополнение для существующей модели
+
+Если запрошено дополнение, прочитай исходный пакет без изменения оригинала. Сохрани размеры холста, список db и ID связей. Собери отдельный .pngmizer только с новыми элементами. В levels сохрани метки с image="" и пустыми списками, кроме добавляемых idle. Не копируй исходные PNG, если они не используются дополнением. Для каждой новой эмоции и части выбери новый ID. Поле parent может ссылаться на существующий ID в целевой модели. Установка через Добавить из пакета. В этом режиме пустые основные изображения допустимы.
+
+В layers задай part=true для составных частей, false для аксессуаров. У постоянно видимых частей enabled=true и trigger=0. parent содержит ID родительского слоя или пустую строку. Не создавай циклов. pivotX и pivotY в пикселях относительно нижнего центра общего холста, ось Y вниз. Если родитель скрыт, его преобразование не применяется.
+
+Пример animation слоя или его события для дискретного движения без интерполяции. В пакет входит один arm.png.
+
+```json
+[{"image":"arm.png","seconds":0.12,"dx":0,"dy":0,"zoom":1,"rotation":0},
+ {"image":"arm.png","seconds":0.12,"dx":3,"dy":-5,"zoom":1,"rotation":25}]
+```
+
+Смещения dx и dy от −8192 до 8192, zoom от 0.01 до 10, rotation от −360 до 360 градусов. По умолчанию 0, 0, 1, 0. Для общего цикла синхронизируй суммы длительностей. Сворачивание карточек в пакет не входит.
 
 ## Контракт
 
@@ -38,7 +53,7 @@
 
 ```json
 {
-  "schema": 10, "variationMode": 2, "variationMs": 1000,
+  "schema": 11, "variationMode": 2, "variationMs": 1000,
   "name": "Example",
   "width": 640,
   "height": 640,
@@ -164,7 +179,7 @@
   `emotionId` это ID существующей эмоции, пустая строка = базовая модель.
   Для 2 и 3 диапазон `minDb/maxDb` включительный, проверяется активная
   метка, не мгновенный уровень микрофона; -60 ≤ minDb ≤ maxDb ≤ 0.
-- Дополнительные поля слоя в 1.3.0 (пример). Фильтр restricted=true
+- Дополнительные поля слоя в 2.0.0 (пример). Фильтр restricted=true
   разрешает слой только на перечисленных метках даже при удержании.
   По умолчанию restricted=false, poses и events пустые, все follow-флаги true.
   Добавь нужные ключи в объект слоя. poses заменяет общее положение на указанной
@@ -234,7 +249,7 @@ if not __debug__:
     raise RuntimeError('Enable assertions')
 
 m = json.loads(Path("model.json").read_text(encoding="utf-8"))
-assert m["schema"] == 10
+assert m["schema"] == 11
 w, h = m["width"], m["height"]
 assert type(w) is int and type(h) is int and 16 <= w <= 4096 and 16 <= h <= 4096
 files = set()
@@ -280,7 +295,7 @@ for p in [m, *m.get("submodels", [])]:
         assert dbs == base_dbs
     for l in levels:
         sprite(l)
-        if p is m:
+        if p is m and not m.get("layers") and not m.get("submodels") and not any(v.get("idle") for v in m["levels"]):
             assert l["image"]
         variants = l.get("variations", [])
         assert len(variants) <= 31 and len(variants) == len(set(variants))
