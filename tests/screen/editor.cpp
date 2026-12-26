@@ -72,7 +72,7 @@ int main(int argc,char **argv){
             const auto name=library->item(row)->text();
             if(name!="Модель 01"&&name!="Модель 02"){app.exit(9);return;}
         }
-        auto *nav=window.findChild<QTabBar*>(QString(),Qt::FindDirectChildrenOnly);
+        auto *nav=window.findChild<QTabBar*>("navigation",Qt::FindDirectChildrenOnly);
         if(!nav||nav->count()!=7){app.exit(10);return;}
         for(int i=6;i>=0;--i){nav->setCurrentIndex(i);if(engine.testDb.load()!=-30){app.exit(11);return;}}
         MeterWidget *meter=nullptr;for(auto *w:window.findChildren<QWidget*>())if(auto *m=dynamic_cast<MeterWidget*>(w))meter=m;

@@ -76,7 +76,10 @@ private:
     QLineEdit *search;
     QSplitter *panes;
     QHBoxLayout *strip;
-    QComboBox *editBox,*target=nullptr;
+    QTabBar *editBox;
+    QComboBox *target=nullptr;
+    void module(bool exporting);
+    QWidget *cardBody(QVBoxLayout *,QString,QString,const std::string &);
     QCheckBox *inactive;
     int section=0,dragLayer=-1;
     void refreshOutputs();

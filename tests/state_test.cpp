@@ -5,6 +5,17 @@
 #include <set>
 using namespace mizer;
 int main(){
+    {
+        Model rig;Layer arm,hand;arm.id="arm";hand.id="hand";hand.parent=arm.id;
+        arm.enabled=hand.enabled=true;arm.part=hand.part=true;hand.x=20;arm.pivotX=10;
+        arm.animation={{"arm.png",.1},{"arm.png",.1}};arm.animation[1].offset.angle=90;
+        rig.layers={hand,arm};LayerPlayer player;player.bind({},rig);
+        auto pose=[&]{return player.world(rig,player.visible().front());};
+        player.step(rig,.099);assert(pose().x==20&&pose().angle==0);
+        player.step(rig,.002);assert(std::abs(pose().x-10)<1e-6&&std::abs(pose().y-10)<1e-6);
+        player.step(rig,.1);assert(pose().x==20);
+        rig.layers[1].parent="hand";assert(pose().angle==0&&pose().x==0);
+    }
     for(int count:{1,2,4,8}){
         Model demo;demo.levels={{-60,"base"},{-20,"talk"}};
         Idle event;event.automatic=false;event.name="test";event.keepBase=true;

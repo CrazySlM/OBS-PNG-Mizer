@@ -166,6 +166,40 @@ void LayerPlayer::bind(const Model &old,const Model &m){
         if(!m.layers[i].events.empty())initTrack(tracks[i],m.layers[i]);
     items.clear();rebuild(m);
 }
+Pose compose(Pose p,Pose q){
+    const double r=p.angle*3.141592653589793/180, c=std::cos(r)*p.scale,s=std::sin(r)*p.scale;
+    return {p.x+c*q.x-s*q.y,p.y+s*q.x+c*q.y,p.scale*q.scale,p.angle+q.angle};
+}
+Pose around(Pose p,double x,double y){
+    p.x+=x;p.y+=y;
+    return compose(p,{-x,-y});
+}
+Pose LayerPlayer::world(const Model &m,const Item &item) const{
+    const Item *node=&item;
+    Pose result;
+    std::array<size_t,32> path{};
+    for(size_t depth=0;depth<path.size();++depth){
+        if(std::find(path.begin(),path.begin()+depth,node->index)!=path.begin()+depth)return {};
+        path[depth]=node->index;
+        const auto &l=m.layers[node->index];
+        const Animation *clip=&l.animation;
+        auto frameIndex=node->playback.index;
+        const auto track=tracks.find(node->index);
+        if(track!=tracks.end()&&track->second.playing>=0){
+            clip=&l.events[size_t(track->second.playing)].animation;
+            frameIndex=track->second.clip.index;
+        }
+        Pose p=l.pose(activeDb);
+        if(frameIndex<clip->size())p=compose(p,(*clip)[frameIndex].offset);
+        result=compose(around(p,l.pivotX,l.pivotY),result);
+        if(result.scale>1000||result.scale<.0001||std::abs(result.x)>1e7||std::abs(result.y)>1e7)return {};
+        if(l.parent.empty())break;
+        auto parent=std::find_if(items.begin(),items.end(),[&](const Item &v){return m.layers[v.index].id==l.parent;});
+        if(parent==items.end())break;
+        node=&*parent;
+    }
+    return result;
+}
 void LayerPlayer::rebuild(const Model &m){
     std::vector<Item> next;
     for(size_t i=0;i<m.layers.size();++i){

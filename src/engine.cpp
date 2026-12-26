@@ -194,7 +194,7 @@ void Engine::clearTextures(std::map<std::string,Texture>& map){
 }
 void Engine::startDecode(){
     if(worker.valid()||uploading||started==revision)return;
-    started=revision;
+    started=revision;loadStarted=os_gettime_ns();
     try{worker=std::async(std::launch::async,&Engine::decode,requested);}
     catch(const std::exception &e){blog(LOG_ERROR,"[OBS-PNG-Mizer] Cannot start decoder: %s",e.what());}
 }
@@ -229,7 +229,7 @@ void Engine::processLoad(){
             uploading->images.erase(it);
         }
         if(uploading->images.empty()){
-            clearTextures(textures);textures.swap(staging);applyRequest(std::move(uploading->request));uploading.reset();
+            clearTextures(textures);textures.swap(staging);loadMs=(os_gettime_ns()-loadStarted)/1000000;applyRequest(std::move(uploading->request));uploading.reset();
             // Размер OBS публикуем только после полной загрузки, вместе с новым набором текстур.
             dimensions.store((uint64_t(current.model.width)<<32)|uint64_t(current.model.height),std::memory_order_release);
 
@@ -260,6 +260,7 @@ void Engine::tick(float seconds){
             const uint64_t now=os_gettime_ns();
             const float db=stamp&&now>=stamp&&now-stamp<250000000ULL?peak.load():-60;
             signalDb=int(db);const int test=testDb.load();frame=state.step(profile,test>=-60?test:db,elapsed);frame.emotionId=selection.active();updateLayerContext();layerPlayer.step(current.model,elapsed);elapsed=0;
+            if(monitoring.load())stepUs=(os_gettime_ns()-now)/1000;
         }
     }else elapsed=0;
 }
@@ -290,7 +291,7 @@ void Engine::render(gs_effect_t *effect){
             const auto t=textures.find(item.image);if(t==textures.end())continue;
             gs_matrix_push();
             motion(l.followShake,l.followBreath,l.followSway);
-            auto p=l.pose(profile.levels[frame.level].db);
+            auto p=layerPlayer.world(current.model,item);
             gs_matrix_translate3f(float(p.x),float(p.y),0);
             if(p.angle!=0)gs_matrix_rotaa4f(0,0,1,float(p.angle*3.141592653589793/180));
             if(p.scale!=1)gs_matrix_scale3f(float(p.scale),float(p.scale),1);
@@ -323,7 +324,7 @@ Engine::Preview Engine::preview(){
     Preview result{it==textures.end()?QImage{}:it->second.preview,frame,textures.size(),worker.valid()||uploading||started!=revision,current.model.width,current.model.height,{}};
     for(const auto &item:layerPlayer.visible()){
         const auto t=textures.find(item.image);if(t==textures.end())continue;
-        const auto &l=current.model.layers[item.index];auto p=l.pose(profile.levels[frame.level].db);
+        const auto &l=current.model.layers[item.index];auto p=layerPlayer.world(current.model,item);
         result.layers.push_back({t->second.preview,p.x,p.y,p.scale,p.angle,l.behind,l.followShake,l.followBreath,l.followSway});
     }
     for(const auto &v:frame.objects){
