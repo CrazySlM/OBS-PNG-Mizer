@@ -84,7 +84,7 @@ bool obs_module_load(){
     info.video_tick=[](void *p,float dt){static_cast<Instance*>(p)->engine->tick(dt);};
     info.get_width=width;info.get_height=height;info.video_render=render;
     obs_register_source(&info);obs_add_tick_callback(tick,engine.get());
-    blog(LOG_INFO,"[OBS-PNG-Mizer] 1.3.0 loaded");
+    blog(LOG_INFO,"[OBS-PNG-Mizer] 2.0.0 loaded");
     return true;
 }
 void obs_module_post_load(){

@@ -1,10 +1,32 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../src/state.hpp"
 #include <cassert>
+#include "../src/assets.hpp"
 #include <iostream>
 #include <set>
 using namespace mizer;
 int main(){
+    {
+        Model original;Layer l;l.id="keep";l.image="gone.png";
+        l.animation={{"gone.png",.1},{"ok.png",.1,{{"gone.png"}}}};
+        original.layers.push_back(l);l.id="remove";l.animation.clear();original.layers.push_back(l);
+        Model draft=original;
+        rewriteAssets(draft,[](auto &s){return s!="gone.png";});
+        assert(draft.layers.size()==1&&draft.layers[0].animation.size()==1);
+        assert(draft.layers[0].image=="ok.png"&&draft.layers[0].animation[0].objects.empty());
+        assert(original.layers.size()==2&&original.layers[0].image=="gone.png");
+    }
+    {
+        Model rig;Layer arm,hand;arm.id="arm";hand.id="hand";hand.parent=arm.id;
+        arm.enabled=hand.enabled=true;arm.part=hand.part=true;hand.x=20;arm.pivotX=10;
+        arm.animation={{"arm.png",.1},{"arm.png",.1}};arm.animation[1].offset.angle=90;
+        rig.layers={hand,arm};LayerPlayer player;player.bind({},rig);
+        auto pose=[&]{return player.world(rig,player.visible().front());};
+        player.step(rig,.099);assert(pose().x==20&&pose().angle==0);
+        player.step(rig,.002);assert(std::abs(pose().x-10)<1e-6&&std::abs(pose().y-10)<1e-6);
+        player.step(rig,.1);assert(pose().x==20);
+        rig.layers[1].parent="hand";assert(pose().angle==0&&pose().x==0);
+    }
     for(int count:{1,2,4,8}){
         Model demo;demo.levels={{-60,"base"},{-20,"talk"}};
         Idle event;event.automatic=false;event.name="test";event.keepBase=true;
@@ -142,7 +164,10 @@ int main(){
     State v(73);v.setVariationMs(100);v.reset(voices);
     std::string prev;
     auto shot=v.step(voices,-20,.05);assert(shot.level==1);
+    std::set<std::string> seenInCycle;
     for(int n=0;n<48;++n){
+        if(n%4==0)seenInCycle.clear();
+        assert(seenInCycle.insert(shot.image).second);
         assert(shot.image!=prev);prev=shot.image;
         assert(v.step(voices,-20,.04).image==prev);
         shot=v.step(voices,-20,.06);

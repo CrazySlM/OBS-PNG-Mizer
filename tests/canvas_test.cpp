@@ -50,6 +50,7 @@ int main(int argc,char **argv){
     model.levels[0].idle[0].keepBase=true;
     model.levels[0].idle[0].animation[0].objects.push_back({anim.back().image,7,-9,.4,30,67});
     mizer::Layer layer;layer.id="layer";layer.name="Hat";layer.image=anim.front().image;layer.animation=anim;layer.x=12;layer.y=-14;layer.scale=.8;layer.angle=5;layer.behind=true;layer.enabled=true;
+    layer.part=true;layer.pivotX=42;layer.pivotY=-120;layer.animation[1].offset={5,-12,1.2,45};
     layer.trigger=mizer::LayerTrigger::Both;layer.emotionId="rage";layer.minDb=-30;layer.maxDb=-10;
     layer.restricted=true;layer.markers={-30};layer.followShake=false;layer.followSway=false;
     layer.poses[-30]={4,5,.7,8};model.variationMode=1;model.variationMs=230;
@@ -65,6 +66,9 @@ int main(int argc,char **argv){
     mizer::Model imported;assert(store.importModel(package,imported));
     assert(imported.audioUuid=="local-mic"&&imported.layers.size()==1);
     const auto &restored=imported.layers.front();assert(restored.id=="layer"&&restored.name=="Hat"&&restored.animation.size()==2&&restored.x==12&&restored.y==-14&&restored.scale==.8&&restored.angle==5&&restored.behind&&restored.enabled);
+    assert(restored.part&&restored.pivotX==42&&restored.pivotY==-120);
+    const auto offset=restored.animation[1].offset;
+    assert(offset.x==5&&offset.y==-12&&offset.scale==1.2&&offset.angle==45);
     assert(imported.variationMode==1&&imported.variationMs==230);
     assert(restored.restricted&&restored.markers==layer.markers&&restored.pose(-30).x==4);
     assert(!restored.followShake&&!restored.followSway&&restored.followBreath);

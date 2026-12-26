@@ -54,6 +54,7 @@ int main(int argc,char **argv){
             m.levels[j].image=store.importPng(m,path);if(m.levels[j].image.empty())return 3;
             m.levels[j].label=labels[j].toStdString();
         }
+        Layer arm;arm.id="arm";arm.name="Рука";arm.part=true;arm.enabled=true;arm.image=m.levels[0].image;arm.animation={{arm.image,.12},{arm.image,.12}};arm.animation[1].offset.angle=20;m.layers.push_back(arm);
         if(!store.save(m))return 4;
         if(n==1)store.saveActive(m.id);
     }
@@ -64,7 +65,7 @@ int main(int argc,char **argv){
     QTimer::singleShot(400,&window,[&]{
         if(engine.testDb.load()!=-30||engine.preview().image.isNull()){app.exit(6);return;}
         auto image=window.grab().toImage();
-        if(image.width()<1200||!image.save("editor-1.3.png")){app.exit(7);return;}
+        if(image.width()<1200||!image.save("editor-2.0.png")){app.exit(7);return;}
         auto *slider=window.findChild<QSlider*>("simulation");
         auto *library=window.findChild<QListWidget*>();
         if(!slider||slider->value()!=-30||!library||library->count()!=2){app.exit(8);return;}
@@ -72,9 +73,19 @@ int main(int argc,char **argv){
             const auto name=library->item(row)->text();
             if(name!="Модель 01"&&name!="Модель 02"){app.exit(9);return;}
         }
-        auto *nav=window.findChild<QTabBar*>(QString(),Qt::FindDirectChildrenOnly);
+        auto *nav=window.findChild<QTabBar*>("navigation",Qt::FindDirectChildrenOnly);
         if(!nav||nav->count()!=7){app.exit(10);return;}
         for(int i=6;i>=0;--i){nav->setCurrentIndex(i);if(engine.testDb.load()!=-30){app.exit(11);return;}}
+        nav->setCurrentIndex(4);
+        auto foldButton=[&]()->QPushButton*{
+            QApplication::processEvents();
+            for(auto *b:window.findChildren<QPushButton*>("foldToggle"))if(b->isVisible())return b;
+            return nullptr;
+        };
+        auto *fold=foldButton();if(!fold||fold->isChecked()){app.exit(14);return;}
+        fold->click();nav->setCurrentIndex(3);nav->setCurrentIndex(4);
+        fold=foldButton();if(!fold||!fold->isChecked()){app.exit(15);return;}
+        nav->setCurrentIndex(0);
         MeterWidget *meter=nullptr;for(auto *w:window.findChildren<QWidget*>())if(auto *m=dynamic_cast<MeterWidget*>(w))meter=m;
         if(!meter){app.exit(12);return;}
         meter->moveMark(2,-20);
