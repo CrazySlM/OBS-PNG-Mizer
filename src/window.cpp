@@ -13,6 +13,7 @@
 #include "help.hpp"
 #include "animation_dialog.hpp"
 #include "i18n.hpp"
+#include "updates.hpp"
 #include <QPainter>
 #include <QMouseEvent>
 #include <QWheelEvent>
@@ -337,6 +338,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     auto *settingsBody=new QWidget;auto *settings=new QVBoxLayout(settingsBody);settings->setContentsMargins(6,6,6,6);settings->setSpacing(4);settingsScroll->setWidget(settingsBody);
     auto *generalScroll=new QScrollArea;generalScroll->setWidgetResizable(true);
     auto *generalBody=new QWidget;auto *general=new QVBoxLayout(generalBody);general->setContentsMargins(6,6,6,6);general->setSpacing(4);generalScroll->setWidget(generalBody);
+    new Updates(store.root(),root,general);
     auto *languageRow=new QHBoxLayout;general->addLayout(languageRow);
     languageRow->addWidget(helpLabel("Язык / Language",T("Язык интерфейса, FAQ и подписей горячих клавиш. Применяется после перезапуска OBS.","Language of the interface, FAQ and hotkey labels. Takes effect after restarting OBS.")));
     auto *languageBox=new ScrollSafe<QComboBox>;languageRow->addWidget(languageBox);

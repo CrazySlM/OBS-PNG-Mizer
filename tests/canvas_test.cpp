@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../src/canvas.hpp"
+#include "../src/releases.hpp"
 #include "../src/store.hpp"
 #include <QTemporaryDir>
 #include <QCoreApplication>
@@ -10,6 +11,21 @@
 #include <iostream>
 int main(int argc,char **argv){
     QCoreApplication app(argc,argv);
+    {
+        using namespace mizer;
+        QJsonArray tags;
+        auto add=[&](QString tag,bool preview=false,bool draft=false){
+            tags.append(QJsonObject{{"tag_name",tag},{"draft",draft},{"prerelease",preview}});
+        };
+        add("v1.3.0");add("v2.0.0");add("v3.0.0",false,true);add("v2.1.0-rc1",true);
+        add("v2.9.0/redirect");add("v4.0.0-beta");
+        assert(updateTag(tags,false,"2.0.0").isEmpty());
+        assert(updateTag(tags,true,"2.0.0")=="v4.0.0-beta");
+        add("v2.10.0");add("v2.9.0");add("v3.9.0",true);
+        assert(updateTag(tags,false,"2.0.0")=="v2.10.0");
+        assert(updateTag(tags,false,"2.10.0").isEmpty());
+        assert(updateDue(100,0)&&updateDue(100,101)&&!updateDue(86499,100)&&updateDue(86500,100));
+    }
     QImage wide(100,50,QImage::Format_RGBA8888);wide.fill(Qt::red);
     const auto a=mizer::fitCanvas(wide,200,100);
     assert(a.size()==QSize(200,100));assert(a.pixelColor(199,99).red()==255);

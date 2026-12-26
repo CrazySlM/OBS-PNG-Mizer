@@ -2,7 +2,7 @@
 
 [Русская версия](README.ru.md) | [Installation](docs/INSTALL.en.md) | [Specification](docs/SPEC.en.md) | [Development](docs/DEVELOPMENT.en.md) | [AI model prompt](AI-PROMPT.md)
 
-A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. No browser source, separate application or network service is required.
+A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. Models work offline. The daily GitHub release check is enabled by default. Disable it or opt into pre-releases under General → Updates. Updates are installed manually.
 
 **Target for 2.0.0** is OBS Studio 33.0.3 on Windows 10/11 x64.
 
