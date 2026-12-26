@@ -78,6 +78,7 @@ int main(int argc,char **argv){
         for(int i=6;i>=0;--i){nav->setCurrentIndex(i);if(engine.testDb.load()!=-30){app.exit(11);return;}}
         nav->setCurrentIndex(4);
         auto foldButton=[&]()->QPushButton*{
+            QApplication::processEvents();
             for(auto *b:window.findChildren<QPushButton*>("foldToggle"))if(b->isVisible())return b;
             return nullptr;
         };

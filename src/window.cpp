@@ -1348,6 +1348,7 @@ void Window::refreshLayers(){
         });
     }
     list->addStretch();
+    layerPanel->show();
 }
 QWidget *Window::createEmotionDock(){
     auto *dock=new EmotionDock;quickDock=dock;
