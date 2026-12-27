@@ -82,7 +82,10 @@ struct Submodel : VoiceProfile {
 enum class LayerTrigger { Manual, Emotion, Volume, Both };
 struct LayerIdle : Idle { bool reveal=false,keep=true; };
 struct Layer {
-    bool part=false;
+    bool part=false,exclusive=false,locked=false,followHidden=false;
+    std::string group;
+    std::map<std::string,Pose> anchors; // Local offsets keyed by active variant ID.
+
     std::string parent;
     double pivotX=0,pivotY=0; // Relative to bottom centre, in canvas pixels
     bool restricted=false,followShake=true,followBreath=true,followSway=true;
@@ -111,6 +114,7 @@ struct Model : VoiceProfile {
     int width=512, height=512;
     std::vector<Submodel> submodels;
     std::vector<Layer> layers;
+    std::map<std::string,std::set<std::string>> looks;
 };
 // Строим эффективный профиль только при смене состояния/редактировании, не на каждом кадре.
 VoiceProfile resolveProfile(const Model &m,const std::string &id);
@@ -145,6 +149,8 @@ struct Playback {size_t index=0;double passed=0;void reset(){index=0;passed=0;}
 class LayerPlayer {
 public:
     struct Item {size_t index; Playback playback; std::string image;};
+    std::set<std::string> outfit(const Model &)const;
+    void wear(const Model &,const std::set<std::string>&);
     Pose world(const Model &,const Item &) const;
     void bind(const Model &old,const Model &model);
     void toggle(const Model &m,const std::string &id);
@@ -155,6 +161,9 @@ public:
 private:
     std::vector<std::string> selected,held;
     std::vector<Item> items;
+    std::map<std::string,std::string> choices;
+    std::map<size_t,Item> hidden;
+
     struct Track {
         std::vector<double> waits;
         size_t next=0;

@@ -119,6 +119,14 @@ void Engine::holdSubmodel(const std::string &modelId,const std::string &id,bool 
     if(std::none_of(current.model.submodels.begin(),current.model.submodels.end(),[&](const auto &s){return s.id==id;}))return;
     auto previous=selection.active();selection.hold(id,pressed);if(previous!=selection.active())refreshProfile();
 }
+std::set<std::string> Engine::outfit(){
+    std::lock_guard guard(mutex);
+    return layerPlayer.outfit(current.model);
+}
+void Engine::wear(const std::string &modelId,const std::set<std::string> &ids){
+    std::lock_guard guard(mutex);
+    if(current.model.id==modelId&&requested.model.id==modelId)layerPlayer.wear(current.model,ids);
+}
 void Engine::toggleLayer(const std::string &modelId,const std::string &id){
     std::lock_guard guard(mutex);
     if(current.model.id==modelId&&requested.model.id==modelId)layerPlayer.toggle(current.model,id);
@@ -179,6 +187,8 @@ Engine::Decoded Engine::decode(Request request){
         std::call_once(bitmap->ready,[&]{
             QImageReader reader(path,"png");
             bitmap->image=fitCanvas(reader.read(),width,height);
+            bitmap->bounds=textureBounds(bitmap->image);
+            bitmap->cropped=bitmap->bounds==bitmap->image.rect()?bitmap->image:bitmap->image.copy(bitmap->bounds);
         });
         if(bitmap->image.isNull()){blog(LOG_WARNING,"[OBS-PNG-Mizer] Invalid PNG: %s",name.c_str());continue;}
         out.images.emplace(name,std::move(bitmap));
@@ -187,7 +197,7 @@ Engine::Decoded Engine::decode(Request request){
         auto it=out.images.find(v.image);if(it==out.images.end())continue;
         QImage img(width,height,it->second->image.format());img.fill(Qt::transparent);
         QPainter painter(&img);painter.setOpacity(v.opacity/100.);painter.drawImage(0,0,it->second->image);painter.end();
-        auto bitmap=std::make_shared<Bitmap>();bitmap->image=std::move(img);out.images.emplace(key,std::move(bitmap));
+        auto bitmap=std::make_shared<Bitmap>();bitmap->image=std::move(img);bitmap->bounds=it->second->bounds;bitmap->cropped=bitmap->image.copy(bitmap->bounds);out.images.emplace(key,std::move(bitmap));
     }
     return out;
 }
@@ -211,7 +221,7 @@ void Engine::processLoad(){
         // Ограничиваем загрузку четырьмя текстурами и ориентиром 4 MiB за кадр; старый набор остаётся до полной замены.
         size_t bytesUploaded=0;
         for(int n=0;n<4&&!uploading->images.empty()&&(n==0||bytesUploaded<4*1024*1024);++n){
-            auto it=uploading->images.begin();const auto &img=it->second->image;
+            auto it=uploading->images.begin();const auto &img=it->second->cropped;if(img.isNull()){uploading->images.erase(it);continue;}
             bytesUploaded+=size_t(img.sizeInBytes());
             const uint8_t *pixels=img.constBits();
             // Only touched inside the OBS graphics context. Weak entries never pin VRAM.
@@ -220,21 +230,22 @@ void Engine::processLoad(){
             if(staging.empty())for(auto k=cache.begin();k!=cache.end();){
                 if(k->second.expired())k=cache.erase(k);else ++k;
             }
-            auto &slot=cache[Key{uploading->request.dir,it->first,img.width(),img.height()}];
+            auto &slot=cache[Key{uploading->request.dir,it->first,uploading->request.model.width,uploading->request.model.height}];
             auto gpu=slot.lock();
             if(!gpu){
                 if(auto *raw=gs_texture_create(uint32_t(img.width()),uint32_t(img.height()),GS_RGBA,1,&pixels,0)){
                     gpu.reset(raw,gs_texture_destroy);slot=gpu;
                 }
             }
-            if(gpu)staging.emplace(it->first,Texture{gpu,testDb.load()>=-60?img.scaled(512,512,Qt::KeepAspectRatio,Qt::FastTransformation):QImage{}});
+            if(gpu)staging.emplace(it->first,Texture{gpu,testDb.load()>=-60?it->second->image.scaled(512,512,Qt::KeepAspectRatio,Qt::FastTransformation):QImage{},it->second->bounds});
             else blog(LOG_WARNING,"[OBS-PNG-Mizer] Texture allocation failed");
             uploading->images.erase(it);
         }
         if(uploading->images.empty()){
             clearTextures(textures);textures.swap(staging);
             size_t bytes=0;for(auto &entry:textures)bytes+=size_t(entry.second.preview.sizeInBytes());
-            previewBytes=bytes;loadMs=(os_gettime_ns()-loadStarted)/1000000;applyRequest(std::move(uploading->request));uploading.reset();
+            size_t gpuBytes=0;for(auto &entry:textures)gpuBytes+=size_t(entry.second.bounds.width())*entry.second.bounds.height()*4;
+            textureBytes=gpuBytes;previewBytes=bytes;loadMs=(os_gettime_ns()-loadStarted)/1000000;applyRequest(std::move(uploading->request));uploading.reset();
             // Размер OBS публикуем только после полной загрузки, вместе с новым набором текстур.
             dimensions.store((uint64_t(current.model.width)<<32)|uint64_t(current.model.height),std::memory_order_release);
 
@@ -303,7 +314,9 @@ void Engine::render(gs_effect_t *effect){
     auto draw=[&](const Texture &t){
         if(!t.gpu)return;
         gs_effect_set_texture_srgb(gs_effect_get_param_by_name(effect,"image"),t.gpu.get());
-        gs_draw_sprite(t.gpu.get(),0,uint32_t(w),uint32_t(h));
+        gs_matrix_push();gs_matrix_translate3f(float(t.bounds.x()),float(t.bounds.y()),0);
+        gs_draw_sprite(t.gpu.get(),0,uint32_t(t.bounds.width()),uint32_t(t.bounds.height()));
+        gs_matrix_pop();
     };
     // Все слои используют одну фазу движения и собственный набор преобразований.
     auto layers=[&](bool behind){
@@ -340,7 +353,7 @@ std::string Engine::activeEmotion(){
     std::lock_guard<std::mutex> lock(mutex);
     return selection.active();
 }
-Engine::Preview Engine::preview(){
+Engine::Preview Engine::preview(const std::string &solo){
     std::lock_guard guard(mutex);
     auto it=textures.find(frame.image);
     if(it==textures.end())it=textures.find(profile.levels.front().image);
@@ -348,7 +361,19 @@ Engine::Preview Engine::preview(){
     for(const auto &item:layerPlayer.visible()){
         const auto t=textures.find(item.image);if(t==textures.end())continue;
         const auto &l=current.model.layers[item.index];auto p=layerPlayer.world(current.model,item);
-        result.layers.push_back({t->second.preview,p.x,p.y,p.scale,p.angle,l.behind,l.followShake,l.followBreath,l.followSway});
+        result.layers.push_back({t->second.preview,p.x,p.y,p.scale,p.angle,l.behind,l.followShake,l.followBreath,l.followSway,l.id});
+    }
+    // A hidden item can be inspected without touching live visibility or trigger state.
+    if(!solo.empty()&&std::none_of(result.layers.begin(),result.layers.end(),[&](auto &l){return l.id==solo;})){
+        const auto &layers=current.model.layers;
+        auto it=std::find_if(layers.begin(),layers.end(),[&](auto &l){return l.id==solo;});
+        if(it!=layers.end()){
+            auto t=textures.find(it->image);
+            if(t!=textures.end()){
+                auto p=layerPlayer.world(current.model,{size_t(it-layers.begin()),{},it->image});
+                result.layers.push_back({t->second.preview,p.x,p.y,p.scale,p.angle,it->behind,false,false,false,it->id});
+            }
+        }
     }
     for(const auto &v:frame.objects){
         auto t=textures.find(objectKey(v));if(t!=textures.end())

@@ -44,7 +44,11 @@ private:
 class PreviewWidget : public QWidget {
 public:
     using QWidget::QWidget;
-    Engine::Preview data;
+    Engine::Preview data,previous;
+    int background=0;
+    bool grid=false,compare=false;
+    std::string solo;
+    void keyPressEvent(QKeyEvent*)override;
     double zoom=1;
     std::function<void(double,double,bool)> drag;
     QPointF start;
@@ -75,6 +79,8 @@ private:
     QPushButton *undoButton,*redoButton;
     void restoreEdit(bool redo);
     void batchLayers();
+    void looks();
+    void inspectModel();
     bool draggingPart=false;
     bool dirty=false;
     QPushButton *saveButton;

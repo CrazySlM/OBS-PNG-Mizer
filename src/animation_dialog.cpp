@@ -60,7 +60,7 @@ std::optional<Animation> editAnimation(QWidget *parent,const Store &store,const 
     };
     auto *x=field("X ",-8192,8192),*y=field("Y ",-8192,8192),*scale=field("× % ",1,1000),*angle=field("° ",-360,360),*opacity=field("α % ",0,100);
     auto *transform=new QWidget;auto *poseRow=new QHBoxLayout(transform);
-    root->addWidget(transform);transform->setVisible(layer!=nullptr);
+    root->addWidget(transform);transform->setVisible(layer!=nullptr);transform->setEnabled(!layer||!layer->locked);
     auto poseField=[&](QString prefix,double lo,double hi){
         auto *w=new QDoubleSpinBox;w->setPrefix(prefix);w->setRange(lo,hi);poseRow->addWidget(w);return w;
     };
@@ -72,21 +72,24 @@ std::optional<Animation> editAnimation(QWidget *parent,const Store &store,const 
     const int w=std::max(1,int(model.width*ratio)),h=std::max(1,int(model.height*ratio));
     // The reference pose stays still while the selected part and its descendants move.
     Model rig;LayerPlayer player;size_t selected=0;std::string background;
-    Pose parentPose;
+    Pose parentPose;Animation baseClip;Playback baseCursor;
     if(layer){
         rig.layers=model.layers;rig.submodels=model.submodels;
         auto it=std::find_if(rig.layers.begin(),rig.layers.end(),[&](const Layer &l){return l.id==layer->id;});
         selected=size_t(it-rig.layers.begin());
         if(it==rig.layers.end())rig.layers.push_back(*layer);
         auto &target=rig.layers[selected];
-        target.restricted=false;target.enabled=true;target.trigger=LayerTrigger::Manual;
+        if(!target.group.empty()&&target.exclusive){
+            for(auto &sibling:rig.layers)if(sibling.group==target.group&&sibling.id!=target.id)sibling.group.clear(),sibling.enabled=false,sibling.trigger=LayerTrigger::Manual;
+        }
+        target.group.clear();target.restricted=false;target.enabled=true;target.trigger=LayerTrigger::Manual;
         target.animation={{target.image,.12}};
-        for(auto &l:rig.layers)l.events.clear();
+        target.events.clear();
         player.bind({},rig);player.updateContext(rig,emotion,db);
         for(const auto &v:player.visible())if(rig.layers[v.index].id==target.parent)
             parentPose=player.world(rig,v);
         auto profile=resolveProfile(model,emotion);
-        for(const auto &l:profile.levels)if((l.db==db||l.db==-60)&&!l.image.empty())background=l.image;
+        for(const auto &l:profile.levels)if((l.db==db||l.db==-60)&&!l.image.empty()){background=l.image;baseClip=l.animation;}
     }
     QCache<QString,QImage> cache(48);
     auto load=[&](const QString &path){
@@ -124,6 +127,22 @@ std::optional<Animation> editAnimation(QWidget *parent,const Store &store,const 
         }
         painter.end();canvas->setPixmap(QPixmap::fromImage(result));
     };
+    QTimer live;
+    auto *animate=new QCheckBox(T("Анимировать подложку","Animate reference"));
+    animate->setVisible(layer!=nullptr);root->addWidget(animate,0,Qt::AlignCenter);
+    QObject::connect(showModel,&QCheckBox::toggled,animate,&QWidget::setEnabled);
+    QObject::connect(animate,&QCheckBox::toggled,&dialog,[&](bool on){
+        if(on)live.start(40);
+        else {live.stop();baseCursor.reset();if(!baseClip.empty())background=baseClip.front().image;player.bind({},rig);player.updateContext(rig,emotion,db);redraw();}
+    });
+    QObject::connect(&live,&QTimer::timeout,&dialog,[&]{
+        if(!showModel->isChecked())return;
+        player.step(rig,.04);
+        if(!baseClip.empty())background=baseCursor.advance(baseClip,background,.04,true);
+        parentPose={};
+        for(auto &v:player.visible())if(rig.layers[v.index].id==layer->parent)parentPose=player.world(rig,v);
+        redraw();
+    });
     QObject::connect(showModel,&QCheckBox::toggled,&dialog,redraw);
     for(auto *w:{dx,dy,zoom,rotation})QObject::connect(w,&QDoubleSpinBox::valueChanged,&dialog,[&]{
         if(auto *e=current()){e->offset={dx->value(),dy->value(),zoom->value()/100,rotation->value()};redraw();}
@@ -150,6 +169,7 @@ std::optional<Animation> editAnimation(QWidget *parent,const Store &store,const 
         auto *o=object();if(!o)return;o->x=x->value();o->y=y->value();o->scale=scale->value()/100.;o->angle=angle->value();o->opacity=int(opacity->value());redraw();
     });
     canvas->moveObject=[&](QPointF delta){if(layer){
+        if(layer->locked)return;
         const auto pose=compose(parentPose,layer->pose(db));
         QTransform axes;axes.rotate(pose.angle);axes.scale(ratio*pose.scale,ratio*pose.scale);
         const auto local=axes.inverted().map(delta);
@@ -225,7 +245,7 @@ std::optional<Animation> editAnimation(QWidget *parent,const Store &store,const 
         }
         result=std::move(clip);dialog.accept();
     });
-    refresh(0);dialog.exec();play.stop();QObject::disconnect(list,nullptr,&dialog,nullptr);return result;
+    refresh(0);dialog.exec();live.stop();play.stop();QObject::disconnect(list,nullptr,&dialog,nullptr);return result;
 }
 }
 

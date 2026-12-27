@@ -25,11 +25,13 @@ void Engine::reconnectAudio(){}
 void Engine::clearEmotion(){}
 void Engine::triggerEmotion(const std::string&,const std::string&){}
 void Engine::holdSubmodel(const std::string&,const std::string&,bool){}
+std::set<std::string> Engine::outfit(){return {};}
+void Engine::wear(const std::string&,const std::set<std::string>&){}
 void Engine::toggleLayer(const std::string&,const std::string&){}
 void Engine::triggerIdle(const std::string&,const std::string&,int,size_t,const std::string&){}
 std::string Engine::activeEmotion(){return {};}
 std::set<std::string> Engine::activeLayers(){return {};}
-Engine::Preview Engine::preview(){
+Engine::Preview Engine::preview(const std::string&){
     Preview p;p.frame.db=testDb.load();p.textures=imageFiles(current.model).size();
     for(size_t i=0;i<current.model.levels.size();++i)if(p.frame.db>=current.model.levels[i].db)p.frame.level=i;
     p.image.load(current.dir+"/"+QString::fromStdString(current.model.levels[p.frame.level].image));return p;
@@ -60,6 +62,7 @@ int main(int argc,char **argv){
         }
         Layer arm;arm.id="arm";arm.name="Рука";arm.part=true;arm.enabled=true;arm.image=m.levels[0].image;arm.animation={{arm.image,.12},{arm.image,.12}};arm.animation[1].offset.angle=20;m.layers.push_back(arm);
         Submodel em;em.id="happy";em.name="Радость";syncMarkers(m,em);m.submodels.push_back(em);
+        m.looks["Demo"]={"arm"};
         if(!store.save(m))return 4;
         if(n==1)store.saveActive(m.id);
     }
@@ -67,10 +70,15 @@ int main(int argc,char **argv){
     auto *toggle=window.findChild<QPushButton*>("toggleScale");if(!toggle)return 5;
     toggle->click();
     for(auto *b:window.findChildren<QPushButton*>())if(b->text()=="Речь"&&b->isVisible()){b->click();break;}
-    QTimer::singleShot(400,&window,[&]{
+    std::unique_ptr<QWidget> dock(window.createEmotionDock());dock->show();
+    QTimer::singleShot(550,&window,[&]{
         if(engine.testDb.load()!=-30||engine.preview().image.isNull()){app.exit(6);return;}
+        int lookCount=0;
+        for(auto *b:dock->findChildren<QPushButton*>())if(b->text().endsWith("Demo"))++lookCount;
+        if(lookCount!=1){app.exit(22);return;}
+        dock->hide();
         auto image=window.grab().toImage();
-        if(image.width()<1200||!image.save("editor-2.0.png")){app.exit(7);return;}
+        if(image.width()<1200||!image.save("editor-2.1.png")){app.exit(7);return;}
         auto *slider=window.findChild<QSlider*>("simulation");
         auto *library=window.findChild<QListWidget*>();
         if(!slider||slider->value()!=-30||!library||library->count()!=2){app.exit(8);return;}
@@ -119,6 +127,17 @@ int main(int argc,char **argv){
         englishUi=true;
         {Engine second;Window english(second,store,nullptr);if(!verifyTips(english)){app.exit(19);return;}}
         englishUi=false;
+        bool tried=false;
+        for(auto *b:window.findChildren<QPushButton*>())if(b->text()=="Образы"){
+            QTimer::singleShot(0,&window,[&]{
+                if(auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget())){
+                    for(auto *next:dialog->findChildren<QPushButton*>())if(next->text()=="Далее"){next->click();tried=true;}
+                    dialog->reject();
+                }
+            });
+            b->click();break;
+        }
+        if(!tried){app.exit(23);return;}
         auto fixture=store.loadAll().front();
         auto &arm=fixture.layers.front();arm.x=230;
         bool checked=false;

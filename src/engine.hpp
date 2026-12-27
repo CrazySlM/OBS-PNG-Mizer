@@ -13,7 +13,7 @@
 namespace mizer {
 class Engine {
 public:
-    struct PreviewLayer { QImage image; double x,y,scale,angle; bool behind,shake,breath,sway; };
+    struct PreviewLayer { QImage image; double x,y,scale,angle; bool behind,shake,breath,sway; std::string id{}; };
     struct Preview { QImage image; Frame frame; size_t textures=0; bool loading=false; int width=512,height=512; std::vector<PreviewLayer> layers; };
     Engine();
     ~Engine();
@@ -22,6 +22,8 @@ public:
     void triggerEmotion(const std::string &modelId,const std::string &emotionId);
     void holdSubmodel(const std::string &modelId,const std::string &id,bool pressed);
     void clearEmotion();
+    std::set<std::string> outfit();
+    void wear(const std::string &modelId,const std::set<std::string>&);
     void toggleLayer(const std::string &modelId,const std::string &id);
     void holdLayer(const std::string &modelId,const std::string &id,bool pressed);
     std::set<std::string> activeLayers();
@@ -29,14 +31,14 @@ public:
     void reconnectAudio(); // GUI thread
     void tick(float seconds);
     void render(gs_effect_t *effect);
-    Preview preview();
+    Preview preview(const std::string &solo={});
     std::string activeEmotion();
     uint32_t width() const { return uint32_t(dimensions.load(std::memory_order_relaxed)>>32); }
     uint32_t height() const { return uint32_t(dimensions.load(std::memory_order_relaxed)); }
     std::atomic<bool> paused{false};
     std::atomic<bool> monitoring{false};
     std::atomic<uint64_t> stepUs{0},loadMs{0},gpuNs{0},renderUs{0};
-    std::atomic<size_t> previewBytes{0};
+    std::atomic<size_t> previewBytes{0},textureBytes{0};
     uint64_t loadStarted=0;
     std::atomic<int> signalDb{-60};
     std::atomic<int> testDb{-61};
@@ -48,9 +50,9 @@ private:
     uint64_t sampledAt=0;
     bool pendingSample=false;
     struct Request { Model model; QString dir; unsigned revision=0; };
-    struct Bitmap { std::once_flag ready; QImage image; };
+    struct Bitmap { std::once_flag ready; QImage image,cropped; QRect bounds; };
     struct Decoded { Request request; std::map<std::string,std::shared_ptr<Bitmap>> images; };
-    struct Texture { std::shared_ptr<gs_texture_t> gpu; QImage preview; };
+    struct Texture { std::shared_ptr<gs_texture_t> gpu; QImage preview; QRect bounds; };
     static Decoded decode(Request request);
     static void volume(void*,const float*,const float*,const float*);
     void clearTextures(std::map<std::string,Texture>&);

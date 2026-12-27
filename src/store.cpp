@@ -82,7 +82,12 @@ QJsonObject encodeProfile(const VoiceProfile &m){
 }
 QJsonObject encode(const Model &m){
     auto result=encodeProfile(m);
-    result["schema"]=11;
+    result["schema"]=12;
+    QJsonObject looks;
+    for(auto &[name,ids]:m.looks){
+        QJsonArray list;for(auto &key:ids)list.append(qs(key));looks[qs(name)]=list;
+    }
+    result["looks"]=looks;
     result["variationMode"]=m.variationMode;
     result["variationMs"]=m.variationMs;
     result["width"]=m.width;result["height"]=m.height;result["name"]=qs(m.name);result["audioUuid"]=qs(m.audioUuid);
@@ -102,7 +107,10 @@ QJsonObject encode(const Model &m){
             {"image",qs(e.image)},{"animation",encodeAnimation(e.animation)},{"enabled",e.enabled},
             {"min",e.minSeconds},{"max",e.maxSeconds},{"duration",e.duration},{"chance",e.chance},
             {"reveal",e.reveal},{"keep",e.keep}});
-        layers.append(QJsonObject{{"part",l.part},{"parent",qs(l.parent)},{"pivotX",l.pivotX},{"pivotY",l.pivotY},{"restricted",l.restricted},{"markers",markers},{"poses",poses},{"events",events},
+        QJsonObject anchors;
+        for(auto &[key,p]:l.anchors)anchors[qs(key)]=QJsonObject{{"x",p.x},{"y",p.y},{"angle",p.angle},{"scale",p.scale}};
+        layers.append(QJsonObject{{"group",qs(l.group)},{"exclusive",l.exclusive},{"locked",l.locked},
+            {"followHidden",l.followHidden},{"anchors",anchors},{"part",l.part},{"parent",qs(l.parent)},{"pivotX",l.pivotX},{"pivotY",l.pivotY},{"restricted",l.restricted},{"markers",markers},{"poses",poses},{"events",events},
             {"followShake",l.followShake},{"followBreath",l.followBreath},{"followSway",l.followSway},
             {"id",qs(l.id)},{"name",qs(l.name)},{"image",qs(l.image)},{"animation",encodeAnimation(l.animation)},{"x",l.x},{"y",l.y},{"scale",l.scale},{"angle",l.angle},{"behind",l.behind},{"enabled",l.enabled},{"trigger",int(l.trigger)},{"emotionId",qs(l.emotionId)},{"minDb",l.minDb},{"maxDb",l.maxDb}});
     }
@@ -150,6 +158,11 @@ Model decode(const QString &key,const QJsonObject &o){
     Model m; m.id=key.toStdString();m.name=o.value("name").toString(key).toStdString();m.audioUuid=str(o.value("audioUuid"));
     m.width=int(bounded(o,"width",512,minCanvasSize,maxCanvasSize));m.height=int(bounded(o,"height",512,minCanvasSize,maxCanvasSize));
     const int schema=o.value("schema").toInt(4);
+    const auto looks=o.value("looks").toObject();
+    for(auto it=looks.begin();it!=looks.end();++it){
+        auto &ids=m.looks[it.key().toStdString()];
+        for(auto v:it.value().toArray())ids.insert(str(v));
+    }
     if(schema>=9){
         const int mode=o.value("variationMode").toInt(-1);
         if(mode>=0&&mode<=2)m.variationMode=mode;
@@ -185,6 +198,13 @@ Model decode(const QString &key,const QJsonObject &o){
         static const QRegularExpression valid("^[A-Za-z0-9_-]{1,100}$");
         if(!valid.match(key).hasMatch()||used.contains(key))continue;
         used.insert(key);Layer l;l.id=key.toStdString();l.name=x.value("name").toString().left(100).toStdString();
+        l.group=x.value("group").toString().trimmed().left(80).toStdString();
+        l.exclusive=x.value("exclusive").toBool();l.locked=x.value("locked").toBool();l.followHidden=x.value("followHidden").toBool();
+        const auto anchors=x.value("anchors").toObject();
+        for(auto it=anchors.begin();it!=anchors.end();++it){
+            auto p=it.value().toObject();
+            l.anchors[it.key().toStdString()]={bounded(p,"x",0,-8192,8192),bounded(p,"y",0,-8192,8192),bounded(p,"scale",1,.01,4),bounded(p,"angle",0,-360,360)};
+        }
         l.part=x.value("part").toBool();l.parent=str(x.value("parent"));
         l.pivotX=bounded(x,"pivotX",0,-8192,8192);l.pivotY=bounded(x,"pivotY",0,-8192,8192);
         l.image=safeImage(x.value("image"));l.animation=decodeAnimation(x.value("animation"));if(!l.animation.empty())l.image=l.animation.front().image;
@@ -331,7 +351,7 @@ bool Store::importModel(const QString &path,Model &out)const{
     const auto json=QJsonDocument::fromJson(file.read(qint64(length)));
     if(!json.isObject())return false;
     const int schema=json.object().value("schema").toInt();
-    if(schema<4||schema>11)return false;
+    if(schema<4||schema>12)return false;
     auto m=decode(id(),json.object());m.audioUuid=defaultAudio(); // UUID микрофона локален машине; используем локальное значение по умолчанию.
     const auto directoryPath=directory(m);
     if(!QDir().mkpath(directoryPath+"/Images"))return false;
