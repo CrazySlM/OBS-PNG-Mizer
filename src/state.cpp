@@ -329,7 +329,8 @@ void LayerPlayer::step(const Model &m,double dt){
     for(auto &[index,t]:tracks){
         const auto &l=m.layers[index];
         if(!l.allows(activeDb))continue;
-        const bool shown=isVisible(l);
+        const bool shown=!l.group.empty()&&l.exclusive?
+            std::any_of(items.begin(),items.end(),[&](auto &v){return v.index==index;}):isVisible(l);
         if(t.playing>=0){
             const auto &e=l.events[size_t(t.playing)];
             if((!shown&&!e.reveal)||(t.left-=dt)<=1e-9){

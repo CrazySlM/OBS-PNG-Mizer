@@ -60,7 +60,7 @@ std::optional<Animation> editAnimation(QWidget *parent,const Store &store,const 
     };
     auto *x=field("X ",-8192,8192),*y=field("Y ",-8192,8192),*scale=field("× % ",1,1000),*angle=field("° ",-360,360),*opacity=field("α % ",0,100);
     auto *transform=new QWidget;auto *poseRow=new QHBoxLayout(transform);
-    root->addWidget(transform);transform->setVisible(layer!=nullptr);
+    root->addWidget(transform);transform->setVisible(layer!=nullptr);transform->setEnabled(!layer||!layer->locked);
     auto poseField=[&](QString prefix,double lo,double hi){
         auto *w=new QDoubleSpinBox;w->setPrefix(prefix);w->setRange(lo,hi);poseRow->addWidget(w);return w;
     };
@@ -79,6 +79,9 @@ std::optional<Animation> editAnimation(QWidget *parent,const Store &store,const 
         selected=size_t(it-rig.layers.begin());
         if(it==rig.layers.end())rig.layers.push_back(*layer);
         auto &target=rig.layers[selected];
+        if(!target.group.empty()&&target.exclusive){
+            for(auto &sibling:rig.layers)if(sibling.group==target.group&&sibling.id!=target.id)sibling.group.clear(),sibling.enabled=false,sibling.trigger=LayerTrigger::Manual;
+        }
         target.group.clear();target.restricted=false;target.enabled=true;target.trigger=LayerTrigger::Manual;
         target.animation={{target.image,.12}};
         target.events.clear();
@@ -166,6 +169,7 @@ std::optional<Animation> editAnimation(QWidget *parent,const Store &store,const 
         auto *o=object();if(!o)return;o->x=x->value();o->y=y->value();o->scale=scale->value()/100.;o->angle=angle->value();o->opacity=int(opacity->value());redraw();
     });
     canvas->moveObject=[&](QPointF delta){if(layer){
+        if(layer->locked)return;
         const auto pose=compose(parentPose,layer->pose(db));
         QTransform axes;axes.rotate(pose.angle);axes.scale(ratio*pose.scale,ratio*pose.scale);
         const auto local=axes.inverted().map(delta);

@@ -656,7 +656,9 @@ void Window::dropEvent(QDropEvent *e){
 void Window::looks(){
     if(draft.id.empty())return;
     if(!previewToggle->isChecked())previewToggle->setChecked(true);
-    if(engine.preview().loading)return;
+    if(engine.preview().loading){
+        QMessageBox::information(this,"PNG-Mizer",T("Модель ещё загружается. Повторите после загрузки.","Model is loading. Try again once it is ready."));return;
+    }
     QDialog dialog(this);dialog.setWindowTitle(T("Образы","Looks"));dialog.resize(820,540);
     auto *layout=new QHBoxLayout(&dialog);auto *controls=new QVBoxLayout;layout->addLayout(controls,2);
     auto *view=new PreviewWidget;layout->addWidget(view,3);
@@ -732,7 +734,8 @@ void Window::looks(){
     auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);controls->addWidget(buttons);
     connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     QTimer timer;connect(&timer,&QTimer::timeout,&dialog,[&]{view->data=engine.preview();view->update();});timer.start(40);
-    if(dialog.exec()!=QDialog::Accepted){engine.wear(draft.id,initial);return;}
+    const bool accepted=dialog.exec()==QDialog::Accepted;timer.stop();
+    if(!accepted){engine.wear(draft.id,initial);return;}
     auto ids=selected();draft.looks=std::move(presets);
     for(auto &l:draft.layers)if(l.trigger==LayerTrigger::Manual)l.enabled=ids.count(l.id)!=0;
     markDirty();refreshLayers();engine.wear(draft.id,ids);
@@ -1634,7 +1637,7 @@ void Window::refreshLayers(){
         button(T("Переместить на холсте","Move on canvas"),box,[this,n]{dragLayer=int(n);preview->setCursor(Qt::SizeAllCursor);preview->setFocus();})->setEnabled(!l.locked);
         button(T("Показать отдельно","Solo"),box,[this,n]{
             auto &id=model().layers[n].id;
-            preview->solo=preview->solo==id?std::string{}:id;preview->update();
+            preview->solo=preview->solo==id?std::string{}:id;updatePreview();preview->update();
         });
         layerOptions(box,n);
         auto *extra=new QHBoxLayout;box->addLayout(extra);
@@ -1692,14 +1695,7 @@ QWidget *Window::createEmotionDock(){
         for(auto &[id,b]:quickButtons)if(b->isChecked()!=(id==active)){QSignalBlocker guard(b);b->setChecked(id==active);}
         if(active!=quickEmotionId)refreshQuickIdle();
         if(!quickLayerButtons.empty()){
-            for(auto &[name,ids]:dockModel().looks){
-        button(T("Образ · ","Look · ")+qs(name),quickLayerLayout,[this,modelId=dockModel().id,ids=ids]{
-            preview->previous=preview->data;
-            engine.wear(modelId,ids);
-            for(auto &t:outputs.snapshot(true))if(t.model==modelId)t.player->wear(modelId,ids);
-        });
-    }
-    const auto layers=dockPlayer().activeLayers();
+            const auto layers=dockPlayer().activeLayers();
             for(auto &[id,b]:quickLayerButtons)if(b->isChecked()!=bool(layers.count(id))){QSignalBlocker guard(b);b->setChecked(layers.count(id)!=0);}
         }
     });
@@ -1783,7 +1779,7 @@ void Window::refreshEmotions(){
     clearLegacy->setVisible(sub()&&!sub()->defaultImage.empty());
 }
 void Window::updatePreview(){
-    const auto next=engine.preview();
+    const auto next=engine.preview(preview->solo);
     const auto &old=preview->data;
     const bool layersChanged=next.layers.size()!=old.layers.size()||!std::equal(next.layers.begin(),next.layers.end(),old.layers.begin(),[](const auto &a,const auto &b){
         return a.id==b.id&&a.image.cacheKey()==b.image.cacheKey()&&a.x==b.x&&a.y==b.y&&a.scale==b.scale&&a.angle==b.angle&&a.behind==b.behind&&a.shake==b.shake&&a.breath==b.breath&&a.sway==b.sway;

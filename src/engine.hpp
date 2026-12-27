@@ -31,7 +31,7 @@ public:
     void reconnectAudio(); // GUI thread
     void tick(float seconds);
     void render(gs_effect_t *effect);
-    Preview preview();
+    Preview preview(const std::string &solo={});
     std::string activeEmotion();
     uint32_t width() const { return uint32_t(dimensions.load(std::memory_order_relaxed)>>32); }
     uint32_t height() const { return uint32_t(dimensions.load(std::memory_order_relaxed)); }

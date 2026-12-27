@@ -353,7 +353,7 @@ std::string Engine::activeEmotion(){
     std::lock_guard<std::mutex> lock(mutex);
     return selection.active();
 }
-Engine::Preview Engine::preview(){
+Engine::Preview Engine::preview(const std::string &solo){
     std::lock_guard guard(mutex);
     auto it=textures.find(frame.image);
     if(it==textures.end())it=textures.find(profile.levels.front().image);
@@ -362,6 +362,18 @@ Engine::Preview Engine::preview(){
         const auto t=textures.find(item.image);if(t==textures.end())continue;
         const auto &l=current.model.layers[item.index];auto p=layerPlayer.world(current.model,item);
         result.layers.push_back({t->second.preview,p.x,p.y,p.scale,p.angle,l.behind,l.followShake,l.followBreath,l.followSway,l.id});
+    }
+    // A hidden item can be inspected without touching live visibility or trigger state.
+    if(!solo.empty()&&std::none_of(result.layers.begin(),result.layers.end(),[&](auto &l){return l.id==solo;})){
+        const auto &layers=current.model.layers;
+        auto it=std::find_if(layers.begin(),layers.end(),[&](auto &l){return l.id==solo;});
+        if(it!=layers.end()){
+            auto t=textures.find(it->image);
+            if(t!=textures.end()){
+                auto p=layerPlayer.world(current.model,{size_t(it-layers.begin()),{},it->image});
+                result.layers.push_back({t->second.preview,p.x,p.y,p.scale,p.angle,it->behind,false,false,false,it->id});
+            }
+        }
     }
     for(const auto &v:frame.objects){
         auto t=textures.find(objectKey(v));if(t!=textures.end())

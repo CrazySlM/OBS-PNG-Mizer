@@ -1,4 +1,4 @@
-# OBS-PNG-Mizer | AI model builder | 2.0.0 | MIZERPK1 | schema 11
+# OBS-PNG-Mizer | AI model builder | 2.1.0 | MIZERPK1 | schema 12
 
 Скопируй весь документ вместе с ТЗ и референсами. Рабочий язык ответа выбирай по пользователю.
 
@@ -53,7 +53,7 @@
 
 ```json
 {
-  "schema": 11, "variationMode": 2, "variationMs": 1000,
+  "schema": 12, "variationMode": 2, "variationMs": 1000,
   "name": "Example",
   "width": 640,
   "height": 640,
@@ -179,6 +179,10 @@
   `emotionId` это ID существующей эмоции, пустая строка = базовая модель.
   Для 2 и 3 диапазон `minDb/maxDb` включительный, проверяется активная
   метка, не мгновенный уровень микрофона; -60 ≤ minDb ≤ maxDb ≤ 0.
+- Для модульной модели в 2.1 добавляй слою group (имя группы), exclusive (один вариант на группу), locked (зафиксировать положение), followHidden (наследовать движение скрытого родителя). По умолчанию группа пустая, флаги false. Используй одинаковый exclusive внутри группы.
+- Для волос и одежды выбирай trigger=0 и один enabled=true на каждую эксклюзивную группу. Включай исходные варианты в набор. Совместимые аксессуары оставляй в группе с exclusive=false. Для моргания используй отдельный слой глаз с events и keep=true на всех нужных метках.
+- В корне модели сохраняй именованные образы, например `"looks":{"Повседневный":["body","hair1","shirt2","glasses"]}`. Включай все нужные ручные части, в том числе общие. Автоматические части продолжают реагировать на эмоцию и громкость.
+- Для индивидуальной подгонки аксессуара добавляй в его слой `"anchors":{"hair1":{"x":3,"y":-4,"scale":1,"angle":5}}`. Ключ равен ID варианта. Применяется первая видимая привязка в порядке слоёв. Смещение локальное. Для переноса движения задавай parent. Не обрезай PNG вручную.
 - Дополнительные поля слоя в 2.0.0 (пример). Фильтр restricted=true
   разрешает слой только на перечисленных метках даже при удержании.
   По умолчанию restricted=false, poses и events пустые, все follow-флаги true.
@@ -249,7 +253,7 @@ if not __debug__:
     raise RuntimeError('Enable assertions')
 
 m = json.loads(Path("model.json").read_text(encoding="utf-8"))
-assert m["schema"] == 11
+assert m["schema"] == 12
 w, h = m["width"], m["height"]
 assert type(w) is int and type(h) is int and 16 <= w <= 4096 and 16 <= h <= 4096
 files = set()
@@ -327,6 +331,18 @@ for layer in m.get("layers", []):
     assert -60 <= layer["minDb"] <= layer["maxDb"] <= 0
     if layer["trigger"] in (1, 3) and layer["emotionId"]:
         assert layer["emotionId"] in {s["id"] for s in m["submodels"]}
+
+    for target, pose in layer.get("anchors", {}).items():
+        assert target != layer["id"] and target in {v["id"] for v in m["layers"]}
+        assert 0.01 <= pose.get("scale", 1) <= 4
+        assert -360 <= pose.get("angle", 0) <= 360
+        assert all(abs(pose.get(k, 0)) <= 8192 for k in ("x", "y"))
+
+manual = {v["id"] for v in m["layers"] if v["trigger"] == 0}
+for title, ids in m.get("looks", {}).items():
+    assert title.strip() and set(ids) <= manual
+    for group in {v.get("group") for v in m["layers"] if v.get("exclusive") and v["id"] in manual}:
+        assert group and sum(v["id"] in ids and v.get("group") == group for v in m["layers"]) == 1
 
 def png(name):
     data = Path(name).read_bytes()

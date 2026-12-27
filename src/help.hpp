@@ -43,6 +43,8 @@ inline const char *faqHtml=R"FAQ(
 <li><b>Как снизить нагрузку?</b> Закройте окно редактора, когда не нужен предпросмотр. Источник продолжит работать в сцене; текстуры остаются в видеопамяти. Размеры холста задаются в настройках модели. Большой холст увеличивает использование VRAM.</li>
 </ul>
 <h2>Поддержка разработки</h2><p><a href="https://boosty.to/crazyb0t">Boosty</a> · <a href="https://new.donatepay.ru/@CrazySim">DonatePay</a> · <a href="https://www.donationalerts.com/r/crazysim">DonationAlerts</a></p>
+<h3>Как менять одежду и причёски?</h3>
+<p>Укажите одинаковое имя группы и включите Один вариант. В Образах выберите сочетание, запомните его, нажмите OK и сохраните модель. Образы доступны в доке. Для нескольких аксессуаров выключите Один вариант. Кнопка Все завершает изолированный просмотр.</p>
 <hr><p><b>OBS-PNG-Mizer</b> · Идея и проект: CrazySlM. Реализация и документация совместно с ChatGPT (OpenAI). GPL-2.0-or-later.</p>
 )FAQ";
 inline const char *faqHtmlEn=R"FAQ(
@@ -86,6 +88,8 @@ inline const char *faqHtmlEn=R"FAQ(
 <li><b>Reduce CPU usage?</b> Disable Preview or close the editor when it is not needed. The source continues to work in OBS. Textures remain in VRAM; larger canvases consume more VRAM.</li>
 </ul>
 <h2>Support development</h2><p><a href="https://boosty.to/crazyb0t">Boosty</a> · <a href="https://new.donatepay.ru/@CrazySim">DonatePay</a> · <a href="https://www.donationalerts.com/r/crazysim">DonationAlerts</a></p>
+<h3>How can I switch hair and clothing?</h3>
+<p>Enter the same group name for alternatives and enable Exclusive. Open Looks, save a combination, press OK and save the model. Switch saved looks in the dock. Disable Exclusive for multiple accessories. Click All to exit solo view.</p>
 <hr><p><b>OBS-PNG-Mizer</b> · Idea and project: CrazySlM. Implementation and documentation in collaboration with ChatGPT (OpenAI). GPL-2.0-or-later.</p>
 )FAQ";
 }
