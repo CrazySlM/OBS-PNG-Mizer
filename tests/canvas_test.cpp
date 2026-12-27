@@ -24,7 +24,14 @@ int main(int argc,char **argv){
         add("v2.10.0");add("v2.9.0");add("v3.9.0",true);
         assert(updateTag(tags,false,"2.0.0")=="v2.10.0");
         assert(updateTag(tags,false,"2.10.0").isEmpty());
-        assert(updateDue(100,0)&&updateDue(100,101)&&!updateDue(86499,100)&&updateDue(86500,100));
+        auto stable=stableRedirect("https://github.com/CrazySlM/OBS-PNG-Mizer/releases/tag/v2.1.0");
+        assert(updateTag(stable,false,"2.0.0")=="v2.1.0");
+        assert(updateTag(stable,false,"2.1.0").isEmpty());
+        assert(stableRedirect("/CrazySlM/OBS-PNG-Mizer/releases/tag/v2.1.1-rc1").isEmpty());
+        assert(stableRedirect("https://other.example/CrazySlM/OBS-PNG-Mizer/releases/tag/v9.0.0").isEmpty());
+        assert(stableRedirect("/CrazySlM/OBS-PNG-Mizer/releases/tag/v9.0.0/path").isEmpty());
+        assert(updateTag(releaseList(tags),false,"2.0.0")=="v2.10.0");
+        assert(releaseList({QJsonObject{{"tag_name","v2.1.0"}}}).isEmpty());
     }
     QImage dot(20,20,QImage::Format_RGBA8888);dot.fill(Qt::transparent);
     assert(mizer::textureBounds(dot)==QRect(0,0,1,1));

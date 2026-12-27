@@ -35,7 +35,24 @@ inline QString updateTag(const QJsonArray &list,bool previews,const QString &ins
     }
     return result;
 }
-inline bool updateDue(qint64 now,qint64 last){
-    return last<=0||last>now||now-last>=86400;
+inline QJsonArray releaseList(const QJsonArray &raw){
+    QJsonArray list;
+    for(auto entry:raw){
+        const auto o=entry.toObject();
+        if(!o.value("draft").isBool()||o.value("draft").toBool()||!o.value("prerelease").isBool())continue;
+        auto tag=ReleaseTag::parse(o.value("tag_name").toString());
+        if(!tag.tag.isEmpty())list.append(QJsonObject{{"tag_name",tag.tag},{"draft",false},{"prerelease",o.value("prerelease")}});
+    }
+    return list;
 }
+inline QJsonArray stableRedirect(QString location){
+    const QString origin="https://github.com";
+    const QString prefix="/CrazySlM/OBS-PNG-Mizer/releases/tag/";
+    if(location.startsWith(origin+"/",Qt::CaseInsensitive))location.remove(0,origin.size());
+    if(!location.startsWith(prefix,Qt::CaseInsensitive))return {};
+    auto tag=ReleaseTag::parse(location.mid(prefix.size()));
+    if(tag.tag.isEmpty()||!tag.suffix.isEmpty())return {};
+    return {QJsonObject{{"tag_name",tag.tag},{"draft",false},{"prerelease",false}}};
+}
+
 }

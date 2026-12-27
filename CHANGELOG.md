@@ -1,5 +1,9 @@
 # Changelog / История изменений
 
+## 2.1.1
+
+[Обновления при запуске и упрощённая библиотека моделей](docs/RELEASE-2.1.1.md)
+
 ## 2.1.0
 
 [Образы и привязки частей модели / Looks and variant anchors](docs/RELEASE-2.1.0.md) · Windows x64 · OBS 33.0.3 · MIZERPK1 schema 12

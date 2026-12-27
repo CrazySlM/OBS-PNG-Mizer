@@ -2,9 +2,9 @@
 #pragma once
 namespace mizer {
 inline const char *faqHtml=R"FAQ(
-<h2>Части модели и дополнения</h2>
-<p>Добавьте отдельные PNG, выберите родителя и задайте ось от нижнего центра холста. Скопируйте кадр и измените X, Y, масштаб или поворот. Поза меняется на границе кадра. Для синхронного движения задайте одинаковую длину циклов. Скрытый родитель не передаёт движение.</p>
-<p>Добавить из пакета переносит отмеченные элементы в черновик при совпадении размеров холста. Проверьте связи и нажмите Сохранить. При потере PNG отмените сохранение для ручного восстановления.</p>
+<h2>Части модели</h2>
+<p>Добавьте отдельные PNG, выберите родителя и задайте ось от нижнего центра холста. Скопируйте кадр и измените X, Y, масштаб или поворот. Поза меняется на границе кадра. Для синхронного движения задайте одинаковую длину циклов. Чтобы наследовать движение скрытого родителя, включите соответствующую настройку части.</p>
+<p>При потере PNG отмените сохранение для ручного восстановления.</p>
 <h2>Первый запуск</h2>
 <p>Изменения сразу видны в источниках выбранной модели. Ctrl+S сохраняет их. При выходе без сохранения восстанавливается предыдущая версия.</p><p>В разделе Анимации откройте редактор кадров. Добавьте объект PNG, переместите его на холсте и скопируйте в следующий кадр при необходимости.</p>
 <h3>Слои</h3><p>Добавьте PNG, GIF или последовательность кадров в разделе Части модели или Аксессуары. Укажите положение, размер, поворот и расположение перед или за аватаром. Порядок в списке определяет наложение внутри каждой группы: нижний элемент рисуется последним. После сохранения переключайте слои в отдельном блоке дока или назначьте горячие клавиши OBS на переключение и удержание. Дрожание, дыхание и качание отключаются отдельно. В разделе «Метки и положение» выберите допустимые уровни и настройте положение для каждой метки. Снятие флажка своего положения возвращает общие параметры. Пустой список при включённом фильтре скрывает слой даже при удержании. IDLE разных слоёв независимы. Для появления скрытого слоя разрешите показ события на скрытом слое. За пределами выбранных меток событие прерывается. Активация: вручную, по эмоции, по диапазону активной метки или обоим условиям. Переключение вручную переопределяет автоматическое условие до его следующего изменения, удержание временно показывает слой.</p>
@@ -48,8 +48,8 @@ inline const char *faqHtml=R"FAQ(
 <hr><p><b>OBS-PNG-Mizer</b> · Идея и проект: CrazySlM. Реализация и документация совместно с ChatGPT (OpenAI). GPL-2.0-or-later.</p>
 )FAQ";
 inline const char *faqHtmlEn=R"FAQ(
-<h2>Model parts and add-ons</h2>
-<p>Add PNG parts, choose a parent and set the pivot relative to the bottom centre. Duplicate frames and edit offset, rotation and scale. The pose changes at frame boundaries. Hidden parents do not contribute transforms. Use Add from package to copy selected components into a draft with the same canvas size.</p>
+<h2>Model parts</h2>
+<p>Add PNG parts, choose a parent and set the pivot relative to the bottom centre. Duplicate frames and edit offset, rotation and scale. The pose changes at frame boundaries. Enable Follow hidden parent to inherit motion when the parent is hidden. If a PNG is missing, cancel saving to restore it manually.</p>
 <h2>First run</h2>
 <p>Edits appear live. Ctrl+S saves the model. Discard restores the last saved version. Add temporary objects in the IDLE frame editor and drag them on the canvas.</p>
 <h3>Layers</h3><p>Add PNG, GIF or a frame sequence in Layers. Set position, scale, angle and front/back placement. Lower entries in each group are drawn last. After saving, toggle layers in the dock or assign OBS toggle/hold hotkeys. Toggle shake, breathing and sway separately. Under Markers and placement, select allowed levels and override placement per marker. Uncheck to reset. An empty restricted list hides even held layers. Layer idle events run independently. Enable Reveal hidden layer for temporary appearances. Leaving the allowed markers cancels the event. Activation: manual, emotion, active marker range, or both conditions. Toggle overrides the automatic condition until it changes; hold temporarily shows the layer.</p>
