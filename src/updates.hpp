@@ -9,8 +9,9 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLocale>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
+#include "update_http.hpp"
+#include <future>
+#include <chrono>
 #include <QPushButton>
 #include <QSettings>
 #include <QTimer>
@@ -23,10 +24,10 @@ class Updates final:public QGroupBox {
     QPushButton *check;
     QWidget *banner;
     QLabel *status,*last,*notice;
-    QNetworkAccessManager *network=nullptr;
+    std::future<UpdateResult> pending;
     QString candidate,dismissed;
     QTimer timer;
-    static constexpr int limit=4*1024*1024;
+    bool manualRequest=false;
     void display(bool manual=false){
         const auto stamp=prefs.value("success").toLongLong();
         last->setText(T("Последняя проверка: ","Last checked: ")+(stamp?
@@ -37,45 +38,34 @@ class Updates final:public QGroupBox {
         banner->setVisible(!candidate.isEmpty()&&(manual||!skipped));
         notice->setText(T("Доступна версия ","Update available ")+candidate);
         status->setText(!stamp?QString():candidate.isEmpty()?T("Обновлений нет","Up to date"):
-            skipped&&!manual?T("Уведомление скрыто","Notification hidden"):QString());
-    }
-    void schedule(){
-        timer.stop();
-        if(!automatic->isChecked())return;
-        const auto now=QDateTime::currentSecsSinceEpoch();
-        const auto previous=prefs.value("attempt").toLongLong();
-        timer.start(updateDue(now,previous)?5000:int((86400-(now-previous))*1000));
+            skipped&&!manual?T("Уведомление скрыто","Notification hidden"):T("Доступна версия ","Update available ")+candidate);
+        if(stamp&&prefs.value("stableOnly").toBool())
+            status->setText(status->text()+T(" · проверены только стабильные релизы"," · stable releases only"));
     }
     void request(bool manual){
-        if(!check->isEnabled())return;
-        if(!manual&&!automatic->isChecked())return;
-        prefs.setValue("attempt",QDateTime::currentSecsSinceEpoch());prefs.sync();schedule();
+        if(pending.valid()||(!manual&&!automatic->isChecked()))return;
+        manualRequest=manual;
         check->setEnabled(false);status->setText(T("Проверка…","Checking…"));
-        if(!network)network=new QNetworkAccessManager(this);
-        QNetworkRequest req(QUrl("https://api.github.com/repos/CrazySlM/OBS-PNG-Mizer/releases?per_page=30"));
-        req.setRawHeader("User-Agent","OBS-PNG-Mizer/" MIZER_VERSION);
-        req.setRawHeader("Accept","application/vnd.github+json");
-        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
-        req.setTransferTimeout(10000);
-        auto *reply=network->get(req);
-        QTimer::singleShot(15000,reply,[reply]{if(reply->isRunning())reply->abort();});
-        connect(reply,&QIODevice::readyRead,reply,[reply]{if(reply->bytesAvailable()>limit)reply->abort();});
-        connect(reply,&QNetworkReply::finished,this,[this,reply,manual]{
-            reply->deleteLater();check->setEnabled(true);
-            if(!manual&&!automatic->isChecked()){status->clear();return;}
-            QJsonDocument data;
-            if(reply->error()==QNetworkReply::NoError&&reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()==200&&reply->bytesAvailable()<=limit)
-                data=QJsonDocument::fromJson(reply->readAll());
-            QJsonArray releases;
-            for(const auto &entry:data.array()){
-                auto o=entry.toObject();
-                if(!ReleaseTag::parse(o.value("tag_name").toString()).tag.isEmpty())
-                    releases.append(QJsonObject{{"tag_name",o.value("tag_name")},{"draft",o.value("draft")},{"prerelease",o.value("prerelease")}});
-            }
-            if(releases.isEmpty()){status->setText(T("Проверка недоступна","Check unavailable"));return;}
-            prefs.setValue("releases",QJsonDocument(releases).toJson(QJsonDocument::Compact));
-            prefs.setValue("success",QDateTime::currentSecsSinceEpoch());display(manual);
-        });
+#ifdef Q_OS_WIN
+        try{
+            pending=std::async(std::launch::async,[]{return fetchReleases();});
+            timer.start(100);
+        }catch(...){finish({{},"WinHTTP / worker"});}
+#else
+        finish({{},"Windows only"});
+#endif
+    }
+    void finish(UpdateResult result){
+        timer.stop();check->setEnabled(true);
+        if(!manualRequest&&!automatic->isChecked()){display();return;}
+        if(result.releases.isEmpty()){
+            status->setText(T("Сбой проверки · ","Check failed · ")+result.error);
+            return;
+        }
+        prefs.setValue("releases",QJsonDocument(result.releases).toJson(QJsonDocument::Compact));
+        prefs.setValue("success",QDateTime::currentSecsSinceEpoch());
+        prefs.setValue("stableOnly",result.stableOnly);
+        prefs.sync();display(manualRequest);
     }
 public:
     Updates(const QString &root,QVBoxLayout *editor,QVBoxLayout *general):
@@ -83,7 +73,7 @@ public:
         general->addWidget(this);
         auto *layout=new QVBoxLayout(this);
         layout->addWidget(new QLabel("OBS-PNG-Mizer " MIZER_VERSION));
-        automatic=new QCheckBox(T("Проверять на GitHub раз в сутки","Check GitHub daily"));
+        automatic=new QCheckBox(T("Проверять при запуске OBS","Check when OBS starts"));
         previews=new QCheckBox(T("Включая предварительные версии","Include pre-releases"));
         automatic->setChecked(prefs.value("auto",true).toBool());
         previews->setChecked(prefs.value("preview",false).toBool());
@@ -91,7 +81,11 @@ public:
         last=new QLabel;layout->addWidget(last);
         auto *row=new QHBoxLayout;layout->addLayout(row);
         check=new QPushButton(T("Проверить обновления","Check for updates"));row->addWidget(check);
-        status=new QLabel;row->addWidget(status);
+        status=new QLabel;status->setWordWrap(true);layout->addWidget(status);
+        auto *all=new QPushButton(T("Все релизы","All releases"));row->addWidget(all);
+        connect(all,&QPushButton::clicked,this,[]{
+            QDesktopServices::openUrl(QUrl("https://github.com/CrazySlM/OBS-PNG-Mizer/releases"));
+        });
         banner=new QWidget;editor->insertWidget(1,banner);
         auto *bar=new QHBoxLayout(banner);bar->setContentsMargins(0,0,0,0);
         notice=new QLabel;bar->addWidget(notice,1);
@@ -105,12 +99,15 @@ public:
         connect(close,&QPushButton::clicked,this,[this]{dismissed=candidate;display();});
         connect(check,&QPushButton::clicked,this,[this]{request(true);});
         connect(previews,&QCheckBox::toggled,this,[this](bool on){prefs.setValue("preview",on);display();});
-        connect(automatic,&QCheckBox::toggled,this,[this](bool on){prefs.setValue("auto",on);schedule();});
-        timer.setSingleShot(true);
-        connect(&timer,&QTimer::timeout,this,[this]{request(false);});
+        connect(automatic,&QCheckBox::toggled,this,[this](bool on){prefs.setValue("auto",on);});
+        connect(&timer,&QTimer::timeout,this,[this]{
+            if(pending.valid()&&pending.wait_for(std::chrono::seconds(0))==std::future_status::ready){
+                try{finish(pending.get());}catch(...){finish({{},"WinHTTP / worker"});}
+            }
+        });
         display();
 #ifndef MIZER_CAPTURE
-        schedule();
+        QTimer::singleShot(1500,this,[this]{if(!manualRequest)request(false);});
 #endif
     }
 };

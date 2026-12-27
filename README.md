@@ -2,11 +2,15 @@
 
 [Русская версия](README.ru.md) | [Installation](docs/INSTALL.en.md) | [Specification](docs/SPEC.en.md) | [Development](docs/DEVELOPMENT.en.md) | [AI model prompt](AI-PROMPT.md)
 
-A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. Models work offline. The daily GitHub release check is enabled by default. Disable it or opt into pre-releases under General → Updates. Updates are installed manually.
+A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. Models work offline. The GitHub release check at OBS startup is enabled by default. Disable it or opt into pre-releases under General → Updates. Updates are installed manually.
 
-**Target for 2.1.0** is OBS Studio 33.0.3 on Windows 10/11 x64.
+**Target for 2.1.1** is OBS Studio 33.0.3 on Windows 10/11 x64.
 
 **Create an import-ready model with AI:** copy the [ready-to-use AI prompt](AI-PROMPT.md) into ChatGPT, Claude or another assistant along with your character reference.
+
+## 2.1.1
+
+[Update checks on startup and on demand](docs/RELEASE-2.1.1.md)
 
 ## 2.1.0
 

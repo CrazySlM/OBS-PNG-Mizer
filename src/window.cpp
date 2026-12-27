@@ -240,7 +240,7 @@ void PreviewWidget::paintEvent(QPaintEvent*){
     }
 }
 Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),store(std::move(s)),hotkeys(e){
-    setWindowTitle("OBS-PNG-Mizer  ·  2.1.0");resize(1340,800);setMinimumSize(360,300);
+    setWindowTitle("OBS-PNG-Mizer  ·  2.1.1");resize(1340,800);setMinimumSize(360,300);
     // Статическая палитра и небольшие отступы, без теней, эффектов и анимации UI.
     setStyleSheet(R"(QDialog,QWidget{background:#202328;color:#e5e7eb;}
         QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox,QPushButton{background:#2e333b;border:1px solid #444b56;border-radius:5px;padding:3px 6px;}
