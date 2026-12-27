@@ -112,6 +112,10 @@ int main(int argc,char **argv){
         if(updated.frame.db!=-20||updated.frame.level!=3){app.exit(13);return;}
         meter->moveMark(3,-30);
         auto verifyTips=[](Window &w){
+            QStringList labels;
+            for(auto *b:w.findChildren<QPushButton*>())labels<<b->text();
+            if(!labels.contains(T("Импорт модели","Import model"))||!labels.contains(T("Экспорт модели","Export model"))
+                ||!labels.contains(T("Проверить обновления","Check for updates")))return false;
             auto tips=w.findChildren<QLabel*>("instantHelp");
             if(tips.size()<12)return false;
             for(auto *tip:tips){

@@ -10,7 +10,7 @@ A lightweight native PNGTuber plugin for OBS Studio, designed for streaming game
 
 ## 2.1.1
 
-[Update checks on startup and on demand](docs/RELEASE-2.1.1.md)
+[Startup update checks and simpler model library](docs/RELEASE-2.1.1.md)
 
 ## 2.1.0
 

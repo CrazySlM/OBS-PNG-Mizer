@@ -80,7 +80,6 @@ private:
     void restoreEdit(bool redo);
     void batchLayers();
     void looks();
-    void inspectModel();
     bool draggingPart=false;
     bool dirty=false;
     QPushButton *saveButton;
@@ -91,7 +90,6 @@ private:
     QHBoxLayout *strip;
     QTabBar *editBox;
     QComboBox *target=nullptr;
-    void module(bool exporting);
     QWidget *cardBody(QVBoxLayout *,QString,QString,const std::string &);
     QCheckBox *inactive;
     int section=0,dragLayer=-1;

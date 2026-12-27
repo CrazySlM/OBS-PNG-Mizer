@@ -126,6 +126,13 @@ jobs:
             & ./build-plugin/Release/mizer-update-live.exe
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+      - uses: actions/upload-artifact@v4
+        if: matrix.obs == '33.0.3' && github.event_name == 'push'
+        with:
+          name: update-probe
+          path: build-plugin/Release/mizer-update-live.exe
+          if-no-files-found: error
+          retention-days: 1
       - name: Package plugin and corresponding source
         shell: pwsh
         run: |
@@ -182,3 +189,29 @@ jobs:
           fi
           gh release view v2.1.1 --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,tagName,assets
 
+  verify-update:
+    needs: publish-v211
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: update-probe
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            obs-sdk
+            obs-sdk-source/.deps
+          key: obs-sdk-33.0.3-win-x64-v143-14.44-v1
+          fail-on-cache-miss: true
+      - name: Check published release from Windows
+        shell: pwsh
+        run: |
+          $qt = Get-ChildItem obs-sdk-source/.deps -Filter Qt6Config.cmake -Recurse | Select-Object -First 1
+          $env:PATH = "$($qt.Directory.Parent.Parent.Parent.FullName)/bin;$env:PATH"
+          for ($i=0; $i -lt 5; $i++) {
+            & ./mizer-update-live.exe 2.1.0 v2.1.1
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Start-Sleep -Seconds 15
+          }
+          exit 1

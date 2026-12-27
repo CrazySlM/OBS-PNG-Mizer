@@ -2,11 +2,8 @@
 #include <QFile>
 #include <QKeyEvent>
 #include <QTimer>
-#include <QCryptographicHash>
-#include "canvas.hpp"
 #include "window.hpp"
 #include "assets.hpp"
-#include <QTemporaryDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QMimeData>
@@ -474,9 +471,6 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
         stats->setTextFormat(Qt::PlainText);stats->setText(report);
     });
     connect(pages,&QTabWidget::currentChanged,stats,[poll](int page){if(page==3)poll->start();else poll->stop();});
-    button(T("Проверить модель","Inspect model"),libraryLayout,[this]{inspectModel();});
-    button(T("Добавить из пакета","Add from package"),libraryLayout,[this]{module(false);});
-    button(T("Экспорт дополнения","Export add-on"),libraryLayout,[this]{module(true);});
     connect(previewToggle,&QCheckBox::toggled,this,[this](bool on){preview->setVisible(on);updateActivity();});
     connect(pages,&QTabWidget::currentChanged,this,[this](int page){updateActivity();});
     meter->selectMark=[this](int n){mark=n;refreshMarks();refreshEditor();};
@@ -1206,177 +1200,6 @@ QWidget *Window::cardBody(QVBoxLayout *list,QString key,QString title,const std:
     return body;
 }
 
-void Window::inspectModel(){
-    if(draft.id.empty())return;
-    QStringList issues;
-    std::map<QByteArray,QString> hashes;
-    std::map<std::string,QRect> bounds;
-    qint64 full=0,trimmed=0,duplicates=0;
-    for(auto &file:imageFiles(draft)){
-        auto img=fitCanvas(QImage(store.imagePath(draft,file)),draft.width,draft.height);
-        if(img.isNull()){issues<<T("Нет PNG · ","Missing PNG · ")+qs(file);continue;}
-        auto hash=QCryptographicHash::hash(QByteArray::fromRawData(reinterpret_cast<const char*>(img.constBits()),img.sizeInBytes()),QCryptographicHash::Sha256);
-        auto r=textureBounds(img);bounds[file]=r;
-        qint64 bytes=qint64(r.width())*r.height()*4;
-        full+=img.sizeInBytes();trimmed+=bytes;
-        if(hashes.count(hash)){
-            issues<<T("Дубликат · ","Duplicate · ")+qs(file)+" = "+hashes[hash];duplicates+=bytes;
-        }else hashes[hash]=qs(file);
-    }
-    std::map<std::string,std::set<std::string>> groups;
-    std::set<std::string> ids;
-    for(auto &l:draft.layers){
-        ids.insert(l.id);
-        if(l.exclusive&&!l.group.empty())groups[l.group];
-        if(l.exclusive&&l.group.empty())issues<<T("Не задана группа · ","Missing group · ")+qs(l.name);
-    }
-    for(auto &l:draft.layers){
-        if(groups.count(l.group)&&l.trigger==LayerTrigger::Manual)groups[l.group].insert(l.id);
-        for(auto &p:l.anchors)if(!ids.count(p.first))issues<<T("Потеряна привязка · ","Missing anchor · ")+qs(l.name);
-    }
-    auto check=[&](QString name,const std::set<std::string> &look){
-        for(auto &id:look)if(!ids.count(id))issues<<name+T(" · нет части "," · missing part ")+qs(id);
-        for(auto &p:groups)if(!p.second.empty()&&std::count_if(p.second.begin(),p.second.end(),[&](auto &id){return look.count(id);})!=1)
-            issues<<name+" · "+qs(p.first)+T(" · выберите один вариант"," · select one variant");
-    };
-    std::set<std::string> defaults;
-    for(auto &l:draft.layers)if(l.enabled&&l.trigger==LayerTrigger::Manual)defaults.insert(l.id);
-    check(T("При запуске","Startup"),defaults);
-    for(auto &p:draft.looks)check(qs(p.first),p.second);
-    LayerPlayer player;player.bind({},draft);
-    std::set<size_t> outside;
-    auto scan=[&](const std::string &id,QString label){
-        for(auto &level:resolveProfile(draft,id).levels){
-            player.updateContext(draft,id,level.db);
-            if(level.image.empty()&&level.animation.empty()&&player.visible().empty())
-                issues<<label+QString(" · %1 dB · ").arg(level.db)+T("нет спрайта","no sprite");
-            for(auto &v:player.visible()){
-                auto &l=draft.layers[v.index];
-                auto pose=player.world(draft,v);
-                QTransform t;t.translate(draft.width/2.+pose.x,draft.height+pose.y);t.rotate(pose.angle);
-                t.scale(pose.scale,pose.scale);t.translate(-draft.width/2.,-draft.height);
-                if(bounds.count(v.image)&&!QRectF(0,0,draft.width,draft.height).contains(t.mapRect(QRectF(bounds[v.image]))))
-                    outside.insert(v.index);
-                if(!l.group.empty()&&groups.count(l.group)&&!l.exclusive)
-                    issues<<qs(l.group)+T(" · разные режимы группы"," · mixed group modes");
-            }
-        }
-    };
-    scan({},T("Основа","Base"));
-    for(auto &s:draft.submodels)scan(s.id,qs(s.name));
-    for(auto &p:draft.looks){player.wear(draft,p.second);scan({},qs(p.first));}
-    for(auto i:outside)issues<<T("За краем холста · ","Outside canvas · ")+qs(draft.layers[i].name);
-    issues.removeDuplicates();
-    auto mb=[](qint64 b){return QString::number(b/1e6,'f',2)+" MB";};
-    QString report=T("Текстуры до и после обрезки · ","Textures before and after crop · ")+mb(full)+" → "+mb(trimmed)
-        +T("\nЭкономия VRAM · ","\nVRAM saved · ")+mb(full-trimmed)
-        +T("\nМожно сэкономить на дубликатах · ","\nPotential duplicate savings · ")+mb(duplicates)
-        +T("\nОценка по PNG. Границы проверяются по начальным позам.","\nPNG estimate. Bounds use initial poses.");
-    QMessageBox result(QMessageBox::Information,T("Проверка модели","Model inspection"),report,QMessageBox::Ok,this);
-    result.setInformativeText(T("Замечаний · ","Findings · ")+QString::number(issues.size()));
-    if(!issues.isEmpty())result.setDetailedText(issues.join("\n"));
-    result.exec();
-}
-void Window::module(bool exporting){
-    Model source=draft;
-    QTemporaryDir temp;if(!temp.isValid())return;
-    Store staging(temp.path());
-    auto error=[&]{QMessageBox::warning(this,"PNG-Mizer",T("Не удалось обработать пакет. Проверьте PNG и размер холста.","Could not process package. Check PNG files and canvas size."));};
-    if(!exporting){
-        auto path=QFileDialog::getOpenFileName(this,T("Дополнение","Add-on"),{},"PNG-Mizer (*.pngmizer)");
-        if(path.isEmpty())return;
-        if(!staging.importModel(path,source)||source.width!=draft.width||source.height!=draft.height){error();return;}
-    }
-    QDialog picker(this);picker.setWindowTitle(exporting?T("Экспорт дополнения","Export add-on"):T("Добавить в черновик","Add to draft"));
-    auto *layout=new QVBoxLayout(&picker);
-    auto *choices=new QListWidget;layout->addWidget(choices);
-    std::set<std::string> ids;
-    for(auto &l:draft.layers)ids.insert(l.id);
-    for(auto &s:draft.submodels)ids.insert(s.id);
-    auto add=[&](QString text,bool conflict){
-        auto *item=new QListWidgetItem(text+(conflict?T(" (ID уже есть)"," (existing ID)"):""),choices);
-        item->setCheckState(Qt::Unchecked);
-        if(conflict)item->setFlags(Qt::NoItemFlags);
-    };
-    for(auto &l:source.layers)add((l.part?T("Часть · ","Part · "):T("Аксессуар · ","Accessory · "))+qs(l.name),!exporting&&ids.count(l.id));
-    for(auto &s:source.submodels)add(T("Эмоция · ","Emotion · ")+qs(s.name),!exporting&&ids.count(s.id));
-    for(auto &l:source.levels)for(auto &e:l.idle)add(QString("%1 dB · ").arg(l.db)+qs(e.name.empty()?e.image:e.name),false);
-    auto *hint=new QLabel(T("Выберите новые элементы. Родителя и связанную эмоцию включите в пакет, если их ещё нет в модели. Анимации добавляются к совпадающей метке громкости.",
-        "Select additions. Include dependencies absent from the model. Animations require matching dB markers."));hint->setWordWrap(true);layout->addWidget(hint);
-    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);layout->addWidget(buttons);
-    connect(buttons,&QDialogButtonBox::accepted,&picker,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&picker,&QDialog::reject);
-    picker.resize(460,430);if(picker.exec()!=QDialog::Accepted)return;
-    int row=0;auto checked=[&]{return choices->item(row++)->checkState()==Qt::Checked;};
-    Model delta;delta.width=source.width;delta.height=source.height;delta.id=source.id;delta.name=source.name;
-    for(auto &l:source.layers)if(checked())delta.layers.push_back(l);
-    for(auto &s:source.submodels)if(checked())delta.submodels.push_back(s);
-    delta.levels.clear();
-    for(auto &l:source.levels){
-        Level level;level.db=l.db;
-        for(auto &e:l.idle)if(checked())level.idle.push_back(e);
-        delta.levels.push_back(std::move(level));
-    }
-    if(row==0||(std::none_of(delta.levels.begin(),delta.levels.end(),[](auto &l){return !l.idle.empty();})&&delta.layers.empty()&&delta.submodels.empty()))return;
-    if(exporting){
-        auto path=QFileDialog::getSaveFileName(this,T("Экспорт дополнения","Export add-on"),"addon.pngmizer","PNG-Mizer (*.pngmizer)");
-        if(path.isEmpty())return;
-        if(!path.endsWith(".pngmizer",Qt::CaseInsensitive))path+=".pngmizer";
-        if(!store.exportModel(delta,path))error();
-        return;
-    }
-    auto dependencies=[&](const auto &existing,const auto &added,const std::string &id){
-        auto match=[&](const auto &v){return v.id==id;};
-        return id.empty()||std::any_of(existing.begin(),existing.end(),match)||std::any_of(added.begin(),added.end(),match);
-    };
-    for(auto &l:delta.layers)if(!dependencies(draft.layers,delta.layers,l.parent)||!dependencies(draft.submodels,delta.submodels,l.emotionId)){
-        QMessageBox::warning(this,"PNG-Mizer",hint->text());return;
-    }
-    for(auto &l:delta.levels)if(!l.idle.empty()&&std::none_of(draft.levels.begin(),draft.levels.end(),[&](auto &v){return v.db==l.db;})){
-        QMessageBox::warning(this,"PNG-Mizer",hint->text());return;
-    }
-    // Compare decoded pixels and event settings before copying any assets.
-    std::map<QString,std::string> digests;
-    auto signature=[&](const Idle &event,const Store &storage,const Model &owner){
-        Model tmp;tmp.levels.front().idle.push_back(event);
-        rewriteAssets(tmp,[&](std::string &file){
-            auto path=storage.imagePath(owner,file);
-            if(!digests.count(path)){
-                auto img=fitCanvas(QImage(path),owner.width,owner.height);
-                if(img.isNull())digests[path]=path.toStdString();
-                else digests[path]=QCryptographicHash::hash(QByteArray::fromRawData(
-                    reinterpret_cast<const char*>(img.constBits()),img.sizeInBytes()),QCryptographicHash::Sha256).toHex().toStdString();
-            }
-            file=digests[path];return true;
-        });
-        return tmp;
-    };
-    int skipped=0;
-    for(auto &added:delta.levels)if(!added.idle.empty()){
-        std::vector<Model> known;
-        for(auto &v:draft.levels)if(v.db==added.db)for(auto &e:v.idle)known.push_back(signature(e,store,draft));
-        auto duplicate=[&](const Idle &e){
-            auto sig=signature(e,staging,source);
-            if(std::any_of(known.begin(),known.end(),[&](auto &m){return store.equivalent(m,sig);})){++skipped;return true;}
-            known.push_back(std::move(sig));return false;
-        };
-        added.idle.erase(std::remove_if(added.idle.begin(),added.idle.end(),duplicate),added.idle.end());
-    }
-    if(skipped)QMessageBox::information(this,"PNG-Mizer",T("Пропущено повторных анимаций · ","Duplicate animations skipped · ")+QString::number(skipped));
-    std::map<std::string,std::string> files;
-    for(auto &file:imageFiles(delta)){
-        auto name=store.importPng(draft,staging.imagePath(source,file));
-        if(name.empty()){
-            for(auto &v:files)QFile::remove(store.imagePath(draft,v.second));
-            error();return;
-        }
-        files[file]=name;
-    }
-    rewriteAssets(delta,[&](std::string &file){file=files.at(file);return true;});
-    for(auto &s:delta.submodels){syncMarkers(draft,s);draft.submodels.push_back(std::move(s));}
-    for(auto &l:delta.layers)draft.layers.push_back(std::move(l));
-    for(auto &l:delta.levels)for(auto &v:draft.levels)if(l.db==v.db)v.idle.insert(v.idle.end(),l.idle.begin(),l.idle.end());
-    refreshEditBox();refreshMarks();refreshEditor();refreshLayers();refreshEmotions();markDirty();
-}
 void Window::addEmotion(){
     bool ok=false;const auto name=QInputDialog::getText(this,T("Новая эмоция","New emotion"),T("Название","Name"),QLineEdit::Normal,T("Эмоция","Emotion"),&ok).trimmed();
     if(!ok||name.isEmpty())return;
