@@ -26,6 +26,10 @@ int main(int argc,char **argv){
         assert(updateTag(tags,false,"2.10.0").isEmpty());
         assert(updateDue(100,0)&&updateDue(100,101)&&!updateDue(86499,100)&&updateDue(86500,100));
     }
+    QImage dot(20,20,QImage::Format_RGBA8888);dot.fill(Qt::transparent);
+    assert(mizer::textureBounds(dot)==QRect(0,0,1,1));
+    dot.setPixelColor(10,7,Qt::white);assert(mizer::textureBounds(dot)==QRect(9,6,3,3));
+    dot.setPixelColor(0,0,Qt::white);assert(mizer::textureBounds(dot)==QRect(0,0,12,9));
     QImage wide(100,50,QImage::Format_RGBA8888);wide.fill(Qt::red);
     const auto a=mizer::fitCanvas(wide,200,100);
     assert(a.size()==QSize(200,100));assert(a.pixelColor(199,99).red()==255);
@@ -72,6 +76,8 @@ int main(int argc,char **argv){
     layer.poses[-30]={4,5,.7,8};model.variationMode=1;model.variationMs=230;
     mizer::LayerIdle ev;ev.image=store.importPng(model,png);ev.reveal=true;ev.keep=false;
     ev.animation={{ev.image,.15},{anim.front().image,.22}};layer.events.push_back(ev);
+    layer.group="Hair";layer.exclusive=layer.locked=layer.followHidden=true;
+    layer.anchors["hair"]={3,5,.8,45};model.looks["Blue"]={"layer"};
     model.layers.push_back(layer);model.audioUuid="individual";
     const auto extra=store.importPng(model,png);assert(!extra.empty());
     model.levels[0].variations={extra};assert(store.save(model));
@@ -86,6 +92,8 @@ int main(int argc,char **argv){
     const auto offset=restored.animation[1].offset;
     assert(offset.x==5&&offset.y==-12&&offset.scale==1.2&&offset.angle==45);
     assert(imported.variationMode==1&&imported.variationMs==230);
+    assert(restored.group=="Hair"&&restored.exclusive&&restored.locked&&restored.followHidden);
+    assert(imported.looks==model.looks&&restored.anchors.at("hair").angle==45);
     assert(restored.restricted&&restored.markers==layer.markers&&restored.pose(-30).x==4);
     assert(!restored.followShake&&!restored.followSway&&restored.followBreath);
     assert(restored.events.size()==1&&restored.events[0].reveal&&!restored.events[0].keep);

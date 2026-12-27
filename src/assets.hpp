@@ -40,6 +40,10 @@ template<class Visit> void rewriteAssets(Model &m,Visit visit){
         if(!media(l)||!l.events.empty())return false;
         removed.insert(l.id);return true;
     });
-    for(auto &l:m.layers)if(removed.count(l.parent))l.parent.clear();
+    for(auto &l:m.layers){
+        if(removed.count(l.parent))l.parent.clear();
+        for(auto &id:removed)l.anchors.erase(id);
+    }
+    for(auto &p:m.looks)for(auto &id:removed)p.second.erase(id);
 }
 }

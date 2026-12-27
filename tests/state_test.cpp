@@ -7,6 +7,21 @@
 using namespace mizer;
 int main(){
     {
+        Model m;Layer hair;hair.id="A";hair.group="hair";hair.exclusive=true;hair.enabled=true;
+        auto other=hair;other.id="B";other.enabled=false;
+        Layer pin;pin.id="pin";pin.anchors["B"]={7,3,1,0};pin.parent="root";pin.followHidden=true;
+        Layer root;root.id="root";root.animation={{"1",.1},{"2",.1}};root.animation[1].offset.x=10;
+        m.layers={hair,other,pin,root};
+        LayerPlayer p;p.bind({},m);assert(p.visible().size()==1);
+        p.wear(m,{"B","pin"});p.step(m,.12);p.updateContext(m,"happy",-12);
+        assert(p.visible().size()==2&&p.visible()[0].index==1);
+        assert(p.world(m,p.visible()[1]).x==17);
+        p.toggle(m,"A");assert(p.visible().size()==2&&p.visible()[0].index==0);
+        assert(p.outfit(m).count("A")&&!p.outfit(m).count("B"));
+        assert(p.world(m,p.visible()[1]).x==10);
+        m.layers[2].followHidden=false;p.bind(m,m);assert(p.world(m,p.visible()[1]).x==0);
+    }
+    {
         Model original;Layer l;l.id="keep";l.image="gone.png";
         l.animation={{"gone.png",.1},{"ok.png",.1,{{"gone.png"}}}};
         original.layers.push_back(l);l.id="remove";l.animation.clear();original.layers.push_back(l);

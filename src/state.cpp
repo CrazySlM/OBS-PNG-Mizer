@@ -148,12 +148,13 @@ bool LayerPlayer::isVisible(const Layer &l)const{
     auto state=automatic.find(l.id);return state!=automatic.end()&&state->second;
 }
 void LayerPlayer::bind(const Model &old,const Model &m){
-    if(old.id!=m.id){selected.clear();held.clear();activeEmotion.clear();activeDb=-60;}
+    if(old.id!=m.id){choices.clear();selected.clear();held.clear();activeEmotion.clear();activeDb=-60;}
     // On save/model switch reevaluate automation; manual selections survive ordinary edits.
     automatic.clear();overrides.clear();
     for(const auto &l:m.layers){
         auto it=old.id==m.id?std::find_if(old.layers.begin(),old.layers.end(),[&](const auto &x){return x.id==l.id;}):old.layers.end();
-        if(it==old.layers.end()||it->enabled!=l.enabled||it->trigger!=l.trigger){
+        if(it==old.layers.end()||it->enabled!=l.enabled||it->trigger!=l.trigger||it->group!=l.group){
+            choices.erase(l.group);
             removeId(selected,l.id);if(l.enabled&&l.trigger==LayerTrigger::Manual)selected.push_back(l.id);
         }
         if(l.trigger!=LayerTrigger::Manual)automatic[l.id]=automaticFor(m,l);
@@ -161,7 +162,7 @@ void LayerPlayer::bind(const Model &old,const Model &m){
     auto missing=[&](const std::string &id){return std::none_of(m.layers.begin(),m.layers.end(),[&](const auto &l){return l.id==id;});};
     selected.erase(std::remove_if(selected.begin(),selected.end(),missing),selected.end());
     held.erase(std::remove_if(held.begin(),held.end(),missing),held.end());
-    tracks.clear();
+    hidden.clear();tracks.clear();
     for(size_t i=0;i<m.layers.size();++i)
         if(!m.layers[i].events.empty())initTrack(tracks[i],m.layers[i]);
     items.clear();rebuild(m);
@@ -190,28 +191,92 @@ Pose LayerPlayer::world(const Model &m,const Item &item) const{
             frameIndex=track->second.clip.index;
         }
         Pose p=l.pose(activeDb);
+        if(!l.anchors.empty())for(const auto &v:items){
+            auto anchor=l.anchors.find(m.layers[v.index].id);
+            if(anchor!=l.anchors.end()){p=compose(p,anchor->second);break;}
+        }
         if(frameIndex<clip->size())p=compose(p,(*clip)[frameIndex].offset);
         result=compose(around(p,l.pivotX,l.pivotY),result);
         if(result.scale>1000||result.scale<.0001||std::abs(result.x)>1e7||std::abs(result.y)>1e7)return {};
         if(l.parent.empty())break;
         auto parent=std::find_if(items.begin(),items.end(),[&](const Item &v){return m.layers[v.index].id==l.parent;});
-        if(parent==items.end())break;
-        node=&*parent;
+        if(parent!=items.end())node=&*parent;
+        else {
+            if(!l.followHidden)break;
+            auto it=std::find_if(hidden.begin(),hidden.end(),[&](auto &v){return m.layers[v.first].id==l.parent;});
+            if(it==hidden.end())break;
+            node=&it->second;
+        }
     }
     return result;
 }
+std::set<std::string> LayerPlayer::outfit(const Model &m)const{
+    std::set<std::string> ids(selected.begin(),selected.end());
+    for(auto &[group,id]:choices){
+        if(!std::any_of(m.layers.begin(),m.layers.end(),[&](auto &l){return l.group==group&&l.exclusive;}))continue;
+        if(std::none_of(m.layers.begin(),m.layers.end(),[&](auto &l){return l.group==group&&l.id==id;}))continue;
+        for(auto &l:m.layers)if(l.group==group)ids.erase(l.id);
+        ids.insert(id);
+    }
+    return ids;
+}
+void LayerPlayer::wear(const Model &m,const std::set<std::string> &ids){
+    choices.clear();
+    for(const auto &l:m.layers)if(l.trigger==LayerTrigger::Manual){
+        removeId(selected,l.id);
+        if(ids.count(l.id)){
+            selected.push_back(l.id);
+            if(!l.group.empty())choices[l.group]=l.id;
+        }
+    }
+    rebuild(m);
+}
 void LayerPlayer::rebuild(const Model &m){
+    std::map<std::string,size_t> winners;
+    std::set<std::string> exclusive;
+    for(const auto &l:m.layers)if(!l.group.empty()&&l.exclusive)exclusive.insert(l.group);
+    for(size_t i=0;i<m.layers.size();++i){
+        const auto &l=m.layers[i];
+        if(!exclusive.count(l.group)||!l.allows(activeDb))continue;
+        auto rank=[&](const Layer &v){
+            if(has(held,v.id))return 4;
+            if(v.trigger!=LayerTrigger::Manual)return isVisible(v)?3:0;
+            if(choices[l.group]==v.id)return 2;
+            return isVisible(v)?1:0;
+        };
+        if(!rank(l)&&l.trigger!=LayerTrigger::Manual)continue;
+        auto it=winners.find(l.group);
+        if(it==winners.end()||rank(l)>rank(m.layers[it->second]))winners[l.group]=i;
+    }
     std::vector<Item> next;
     for(size_t i=0;i<m.layers.size();++i){
         const auto &l=m.layers[i];
         if(!l.allows(activeDb))continue;
         auto t=tracks.find(i);
-        if(!isVisible(l)&&(t==tracks.end()||t->second.playing<0||
+        if(exclusive.count(l.group)){
+            if(!winners.count(l.group)||winners[l.group]!=i)continue;
+        }else if(!isVisible(l)&&(t==tracks.end()||t->second.playing<0||
             !l.events[size_t(t->second.playing)].reveal))continue;
         auto it=std::find_if(items.begin(),items.end(),[i](const auto &x){return x.index==i;});
         if(it!=items.end())next.push_back(std::move(*it));
         else {Item item{i,{}, {}};item.image=item.playback.advance(l.animation,l.image,0,true);next.push_back(std::move(item));}
     }
+    // Only invisible ancestors explicitly requested by a child keep ticking.
+    std::map<size_t,Item> retained;
+    for(auto &v:next){
+        const Layer *child=&m.layers[v.index];
+        for(int depth=0;depth<32&&child->followHidden&&!child->parent.empty();++depth){
+            auto it=std::find_if(m.layers.begin(),m.layers.end(),[&](auto &p){return p.id==child->parent;});
+            if(it==m.layers.end())break;
+            size_t i=size_t(it-m.layers.begin());
+            if(retained.count(i)||std::any_of(next.begin(),next.end(),[i](auto &p){return p.index==i;}))break;
+            auto old=std::find_if(items.begin(),items.end(),[i](auto &p){return p.index==i;});
+            retained[i]=hidden.count(i)?hidden.at(i):old!=items.end()?*old:Item{i,{},{}};
+            child=&*it;
+        }
+    }
+    for(auto &v:next)if(hidden.count(v.index))v=hidden.at(v.index);
+    hidden.swap(retained);
     items=std::move(next);
 }
 void LayerPlayer::updateContext(const Model &m,const std::string &emotion,int db){
@@ -235,6 +300,10 @@ void LayerPlayer::updateContext(const Model &m,const std::string &emotion,int db
 void LayerPlayer::toggle(const Model &m,const std::string &id){
     const auto it=std::find_if(m.layers.begin(),m.layers.end(),[&](const auto &l){return l.id==id;});
     if(it==m.layers.end())return;
+    if(it->trigger==LayerTrigger::Manual&&!it->group.empty()&&
+        std::any_of(m.layers.begin(),m.layers.end(),[&](auto &l){return l.group==it->group&&l.exclusive;})){
+        choices[it->group]=id;rebuild(m);return;
+    }
     if(it->trigger!=LayerTrigger::Manual){
         const auto override=overrides.find(id);
         const bool current=override==overrides.end()?automatic[id]:override->second;
@@ -255,6 +324,7 @@ void LayerPlayer::initTrack(Track &t,const Layer &l){
     for(const auto &e:l.events)t.waits.push_back(delay(e));
 }
 void LayerPlayer::step(const Model &m,double dt){
+    for(auto &[i,v]:hidden)v.image=v.playback.advance(m.layers[i].animation,m.layers[i].image,dt,true);
     bool changed=false;
     for(auto &[index,t]:tracks){
         const auto &l=m.layers[index];

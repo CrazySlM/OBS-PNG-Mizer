@@ -1,7 +1,7 @@
 # Installing OBS-PNG-Mizer for Windows x64
 
 1. Close OBS Studio.
-2. Download OBS-PNG-Mizer-v2.0.0-obs-33.0.3-windows-x64.zip from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases). If using the Actions artifact instead, extract the inner ZIP first. Extract the release ZIP.
+2. Download OBS-PNG-Mizer-v2.1.0-obs-33.0.3-windows-x64.zip from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases). If using the Actions artifact instead, extract the inner ZIP first. Extract the release ZIP.
 3. Copy its obs-plugins and data folders into the OBS installation root (usually C:\Program Files\obs-studio). Merge the folders; administrator permission may be required.
 4. Start OBS 33.0.3, add an OBS-PNG-Mizer source, then open Tools → OBS-PNG-Mizer.
 5. Choose an OBS audio source, add a base PNG for silence, create thresholds and assign a PNG to each. Add idle images and configure timers. Open Volume to enable effects.

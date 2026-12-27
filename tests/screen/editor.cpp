@@ -25,6 +25,8 @@ void Engine::reconnectAudio(){}
 void Engine::clearEmotion(){}
 void Engine::triggerEmotion(const std::string&,const std::string&){}
 void Engine::holdSubmodel(const std::string&,const std::string&,bool){}
+std::set<std::string> Engine::outfit(){return {};}
+void Engine::wear(const std::string&,const std::set<std::string>&){}
 void Engine::toggleLayer(const std::string&,const std::string&){}
 void Engine::triggerIdle(const std::string&,const std::string&,int,size_t,const std::string&){}
 std::string Engine::activeEmotion(){return {};}
@@ -70,7 +72,7 @@ int main(int argc,char **argv){
     QTimer::singleShot(400,&window,[&]{
         if(engine.testDb.load()!=-30||engine.preview().image.isNull()){app.exit(6);return;}
         auto image=window.grab().toImage();
-        if(image.width()<1200||!image.save("editor-2.0.png")){app.exit(7);return;}
+        if(image.width()<1200||!image.save("editor-2.1.png")){app.exit(7);return;}
         auto *slider=window.findChild<QSlider*>("simulation");
         auto *library=window.findChild<QListWidget*>();
         if(!slider||slider->value()!=-30||!library||library->count()!=2){app.exit(8);return;}

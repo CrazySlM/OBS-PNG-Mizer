@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <QFile>
+#include <QKeyEvent>
+#include <QTimer>
+#include <QCryptographicHash>
+#include "canvas.hpp"
 #include "window.hpp"
 #include "assets.hpp"
 #include <QTemporaryDir>
@@ -188,6 +192,14 @@ void MeterWidget::mouseReleaseEvent(QMouseEvent*){
     if(dragging>0){int i=dragging;dragging=-1;if(moveMark&&proposed!=marks[size_t(i)])moveMark(i,proposed);update();}
 }
 void MeterWidget::mouseDoubleClickEvent(QMouseEvent*e){dragging=-1;if(editable&&addMark)addMark(value(e->position().x()));}
+void PreviewWidget::keyPressEvent(QKeyEvent *e){
+    int dx=(e->key()==Qt::Key_Right)-(e->key()==Qt::Key_Left);
+    int dy=(e->key()==Qt::Key_Down)-(e->key()==Qt::Key_Up);
+    if(drag&&(dx||dy)){
+        int step=e->modifiers().testFlag(Qt::ShiftModifier)?10:1;
+        drag(dx*step,dy*step,false);drag(0,0,true);
+    }else QWidget::keyPressEvent(e);
+}
 void PreviewWidget::mousePressEvent(QMouseEvent *e){start=e->position();}
 void PreviewWidget::mouseMoveEvent(QMouseEvent *e){
     if(!drag||!(e->buttons()&Qt::LeftButton))return;
@@ -197,12 +209,14 @@ void PreviewWidget::mouseMoveEvent(QMouseEvent *e){
 }
 void PreviewWidget::mouseReleaseEvent(QMouseEvent*){if(drag)drag(0,0,true);}
 void PreviewWidget::paintEvent(QPaintEvent*){
+    const auto &data=compare?previous:this->data;
     QPainter p(this);p.fillRect(rect(),QColor("#15171b"));p.setRenderHint(QPainter::SmoothPixmapTransform);
     // Предпросмотр повторяет пропорции реального холста, включая прозрачные поля.
     const double ratio=zoom*std::min(double(width())/data.width,double(height())/data.height);
     const int w=std::max(1,int(std::round(data.width*ratio))),h=std::max(1,int(std::round(data.height*ratio)));
     const QRect r((width()-w)/2,(height()-h)/2,w,h);
-    for(int y=r.top();y<r.bottom();y+=16)for(int x=r.left();x<r.right();x+=16)
+    if(background)p.fillRect(r,background==1?QColor("#efefef"):QColor("#101010"));
+    else for(int y=r.top();y<r.bottom();y+=16)for(int x=r.left();x<r.right();x+=16)
         if(((x-r.left())/16+(y-r.top())/16)%2==0)p.fillRect(QRect(x,y,std::min(16,r.right()-x+1),std::min(16,r.bottom()-y+1)),QColor("#20232a"));
     if(data.image.isNull()&&data.layers.empty()){p.setPen(QColor("#9199a5"));p.drawText(rect(),Qt::AlignCenter,T("Добавьте основное PNG","Add a base PNG"));return;}
     p.save();p.setClipRect(r);auto motion=[&](bool shake,bool breath,bool sway){
@@ -211,15 +225,22 @@ void PreviewWidget::paintEvent(QPaintEvent*){
         if(breath)p.scale(data.frame.scale,data.frame.scale);
     };
     auto layers=[&](bool behind){
-        for(const auto &l:data.layers)if(l.behind==behind){
+        for(const auto &l:data.layers)if(l.behind==behind&&(solo.empty()||solo==l.id)){
             p.save();motion(l.shake,l.breath,l.sway);p.translate(l.x*ratio,l.y*ratio);p.rotate(l.angle);p.scale(l.scale,l.scale);
             p.drawImage(QRectF(-w/2.,-h,w,h),l.image);p.restore();
         }
     };
-    layers(true);p.save();motion(true,true,true);if(!data.image.isNull())p.drawImage(QRectF(-w/2.,-h,w,h),data.image);p.restore();layers(false);p.restore();
+    layers(true);p.save();motion(true,true,true);if(solo.empty()&&!data.image.isNull())p.drawImage(QRectF(-w/2.,-h,w,h),data.image);p.restore();layers(false);p.restore();
+    if(grid){
+        p.setClipRect(r);p.setPen(QColor(110,155,190,120));
+        for(int i=1;i<16;++i){
+            int x=r.left()+i*w/16,y=r.top()+i*h/16;
+            p.drawLine(x,r.top(),x,r.bottom());p.drawLine(r.left(),y,r.right(),y);
+        }
+    }
 }
 Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),store(std::move(s)),hotkeys(e){
-    setWindowTitle("OBS-PNG-Mizer  ·  2.0.0");resize(1340,800);setMinimumSize(360,300);
+    setWindowTitle("OBS-PNG-Mizer  ·  2.1.0");resize(1340,800);setMinimumSize(360,300);
     // Статическая палитра и небольшие отступы, без теней, эффектов и анимации UI.
     setStyleSheet(R"(QDialog,QWidget{background:#202328;color:#e5e7eb;}
         QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox,QPushButton{background:#2e333b;border:1px solid #444b56;border-radius:5px;padding:3px 6px;}
@@ -230,7 +251,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
         QTabBar::tab:selected{background:#414650;} QScrollArea{border:none;} QTabWidget::pane{border:1px solid #393f49;})");
     auto *root=new QVBoxLayout(this);root->setContentsMargins(8,8,8,8);root->setSpacing(4);
     auto *top=new QHBoxLayout;root->addLayout(top);
-    auto *title=new QLabel("OBS-PNG-Mizer   /   2.0");title->setStyleSheet("font-size:16px;font-weight:600;padding:6px");top->addWidget(title);
+    auto *title=new QLabel("OBS-PNG-Mizer   /   2.1");title->setStyleSheet("font-size:16px;font-weight:600;padding:6px");top->addWidget(title);
     editBox=new ScrollSafe<QTabBar>;editBox->setObjectName("emotionStrip");editBox->setExpanding(false);editBox->setUsesScrollButtons(true);top->addStretch();
     inactive=new QCheckBox(T("Показать неактивные","Show inactive"));top->addWidget(inactive);
     connect(inactive,&QCheckBox::toggled,this,[this]{refreshEditor();refreshEmotions();refreshLayers();});
@@ -308,9 +329,27 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     button("100%",tools,[this]{preview->zoom=1;preview->update();});
     button("+",tools,[this]{preview->zoom=std::min(4.,preview->zoom+.25);preview->update();});
     preview=new PreviewWidget;canvas->addWidget(preview,1);
+    preview->setFocusPolicy(Qt::StrongFocus);
+    auto *viewTools=new QHBoxLayout;canvas->addLayout(viewTools);
+    auto *bg=new ScrollSafe<QComboBox>;viewTools->addWidget(bg);
+    bg->addItems({T("Шахматка","Checker"),T("Светлый","Light"),T("Тёмный","Dark")});
+    connect(bg,&QComboBox::currentIndexChanged,this,[this](int i){preview->background=i;preview->update();});
+    auto *gridView=new QCheckBox(T("Сетка","Grid"));viewTools->addWidget(gridView);
+    connect(gridView,&QCheckBox::toggled,this,[this](bool on){preview->grid=on;preview->update();});
+    auto *before=new QPushButton(T("До (удерживать)","Hold for before"));viewTools->addWidget(before);
+    connect(before,&QPushButton::pressed,this,[this]{preview->compare=true;preview->update();});
+    connect(before,&QPushButton::released,this,[this]{preview->compare=false;preview->update();});
+    button(T("Все","All"),viewTools,[this]{preview->solo.clear();preview->update();});
+    button(T("Образы","Looks"),tools,[this]{looks();});
     preview->drag=[this](double dx,double dy,bool finished){
         if((section!=2&&section!=3)||dragLayer<0||size_t(dragLayer)>=model().layers.size())return;
-        if(finished){draggingPart=false;markDirty();refreshLayers();return;}
+        if(model().layers[size_t(dragLayer)].locked)return;
+        if(finished){
+            if(!draggingPart)return;
+            auto index=dragLayer;draggingPart=false;markDirty();refreshLayers();dragLayer=index;
+            preview->setCursor(Qt::SizeAllCursor);return;
+        }
+        if(!draggingPart)preview->previous=preview->data;
         draggingPart=true;
         auto &l=model().layers[size_t(dragLayer)];auto pose=l.pose(level().db);
         pose.x=std::clamp(pose.x+dx,-8192.,8192.);pose.y=std::clamp(pose.y+dy,-8192.,8192.);
@@ -420,7 +459,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     connect(poll,&QTimer::timeout,stats,[this,stats]{
         if(!isVisible()||!engine.monitoring.load())return;
         const auto p=engine.preview();
-        double mb=double(p.width)*p.height*4*p.textures/1e6;
+        double mb=engine.textureBytes.load()/1e6;
         auto report=T("Предпросмотр модели\nТекстур: %1\nВидимых слоёв: %2\nVRAM (оценка RGBA): %3 MB\nRAM (миниатюры): %6 MB\nCPU, шаг анимации: %4 мс\nЗагрузка: %5 мс",
             "Editor preview\nTextures: %1\nVisible layers: %2\nVRAM (estimated RGBA): %3 MB\nRAM (thumbnails): %6 MB\nCPU, animation step: %4 ms\nLoad: %5 ms")
             .arg(qulonglong(p.textures)).arg(qulonglong(p.layers.size())).arg(mb,0,'f',2)
@@ -435,6 +474,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
         stats->setTextFormat(Qt::PlainText);stats->setText(report);
     });
     connect(pages,&QTabWidget::currentChanged,stats,[poll](int page){if(page==3)poll->start();else poll->stop();});
+    button(T("Проверить модель","Inspect model"),libraryLayout,[this]{inspectModel();});
     button(T("Добавить из пакета","Add from package"),libraryLayout,[this]{module(false);});
     button(T("Экспорт дополнения","Export add-on"),libraryLayout,[this]{module(true);});
     connect(previewToggle,&QCheckBox::toggled,this,[this](bool on){preview->setVisible(on);updateActivity();});
@@ -613,6 +653,91 @@ void Window::dropEvent(QDropEvent *e){
     }
     if(added){refreshLayers();markDirty();e->acceptProposedAction();}
 }
+void Window::looks(){
+    if(draft.id.empty())return;
+    if(!previewToggle->isChecked())previewToggle->setChecked(true);
+    if(engine.preview().loading)return;
+    QDialog dialog(this);dialog.setWindowTitle(T("Образы","Looks"));dialog.resize(820,540);
+    auto *layout=new QHBoxLayout(&dialog);auto *controls=new QVBoxLayout;layout->addLayout(controls,2);
+    auto *view=new PreviewWidget;layout->addWidget(view,3);
+    view->background=preview->background;view->grid=preview->grid;
+    auto *saved=new QComboBox;controls->addWidget(saved);
+    auto presets=draft.looks;
+    for(auto &p:presets)saved->addItem(qs(p.first));
+    saved->setCurrentIndex(-1);saved->setPlaceholderText(T("Выбрать образ","Select a look"));
+    auto *area=new QScrollArea;area->setWidgetResizable(true);controls->addWidget(area);
+    auto *body=new QWidget;area->setWidget(body);auto *form=new QFormLayout(body);
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    std::map<std::string,QComboBox*> groups;
+    std::map<std::string,QCheckBox*> checks;
+    std::set<std::string> exclusive;
+    for(auto &l:draft.layers)if(!l.group.empty()&&l.exclusive)exclusive.insert(l.group);
+    for(auto &l:draft.layers)if(l.trigger==LayerTrigger::Manual){
+        if(exclusive.count(l.group)){
+            auto &box=groups[l.group];
+            if(!box){box=new ScrollSafe<QComboBox>;form->addRow(qs(l.group),box);}
+            box->addItem(qs(l.name),qs(l.id));
+        }else{
+            auto *box=new QCheckBox(qs(l.name));checks[l.id]=box;form->addRow(qs(l.group),box);
+        }
+    }
+    auto restore=[&](const std::set<std::string> &ids){
+        for(auto &p:groups){
+            auto *box=p.second;QSignalBlocker block(box);box->setCurrentIndex(0);
+            for(int i=0;i<box->count();++i)if(ids.count(box->itemData(i).toString().toStdString()))box->setCurrentIndex(i);
+        }
+        for(auto &p:checks){QSignalBlocker block(p.second);p.second->setChecked(ids.count(p.first)!=0);}
+    };
+    auto selected=[&]{
+        std::set<std::string> ids;
+        for(auto &p:groups)ids.insert(p.second->currentData().toString().toStdString());
+        for(auto &p:checks)if(p.second->isChecked())ids.insert(p.first);
+        return ids;
+    };
+    auto initial=engine.outfit();
+    restore(initial);view->data=engine.preview();
+    auto apply=[&]{view->previous=view->data;engine.wear(draft.id,selected());};
+    for(auto &p:groups)connect(p.second,&QComboBox::currentIndexChanged,&dialog,apply);
+    for(auto &p:checks)connect(p.second,&QCheckBox::toggled,&dialog,apply);
+    connect(saved,&QComboBox::activated,&dialog,[&]{restore(presets.at(saved->currentText().toStdString()));apply();});
+    auto *step=new QHBoxLayout;controls->addLayout(step);
+    auto advance=[&](int delta){
+        for(auto &p:groups){
+            auto *box=p.second;int next=box->currentIndex()+delta;
+            QSignalBlocker block(box);box->setCurrentIndex((next+box->count())%box->count());
+            if(next>=0&&next<box->count()){apply();return;}
+        }
+        for(auto &p:checks){
+            QSignalBlocker block(p.second);p.second->toggle();
+            if(p.second->isChecked()==(delta>0))break;
+        }
+        apply();
+    };
+    button(T("Назад","Previous"),step,[&]{advance(-1);});
+    button(T("Далее","Next"),step,[&]{advance(1);});
+    auto *before=new QPushButton(T("До","Before"));step->addWidget(before);
+    connect(before,&QPushButton::pressed,&dialog,[&]{view->compare=true;view->update();});
+    connect(before,&QPushButton::released,&dialog,[&]{view->compare=false;view->update();});
+    button(T("Запомнить образ…","Save look…"),controls,[&]{
+        auto name=QInputDialog::getText(&dialog,T("Образ","Look"),T("Название","Name")).trimmed();
+        if(name.isEmpty())return;
+        if(saved->findText(name)<0)saved->addItem(name);
+        else if(QMessageBox::question(&dialog,"PNG-Mizer",T("Заменить образ?","Replace look?"))!=QMessageBox::Yes)return;
+        presets[name.toStdString()]=selected();saved->setCurrentText(name);
+    });
+    button(T("Удалить образ","Delete look"),controls,[&]{
+        if(saved->currentIndex()<0)return;
+        presets.erase(saved->currentText().toStdString());saved->removeItem(saved->currentIndex());saved->setCurrentIndex(-1);
+    });
+    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);controls->addWidget(buttons);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    QTimer timer;connect(&timer,&QTimer::timeout,&dialog,[&]{view->data=engine.preview();view->update();});timer.start(40);
+    if(dialog.exec()!=QDialog::Accepted){engine.wear(draft.id,initial);return;}
+    auto ids=selected();draft.looks=std::move(presets);
+    for(auto &l:draft.layers)if(l.trigger==LayerTrigger::Manual)l.enabled=ids.count(l.id)!=0;
+    markDirty();refreshLayers();engine.wear(draft.id,ids);
+    for(auto &t:outputs.snapshot())if(t.model==draft.id)t.player->wear(draft.id,ids);
+}
 void Window::batchLayers(){
     QDialog dialog(this);dialog.setWindowTitle(T("Групповая правка","Batch edit"));
     auto *layout=new QVBoxLayout(&dialog);auto *list=new QListWidget;layout->addWidget(list);
@@ -628,6 +753,7 @@ void Window::batchLayers(){
     if(dialog.exec()!=QDialog::Accepted)return;
     for(int n=0;n<list->count();++n)if(list->item(n)->checkState()==Qt::Checked){
         auto &l=draft.layers[size_t(list->item(n)->data(Qt::UserRole).toInt())];
+        if(l.locked)continue;
         l.x=std::clamp(l.x+x->value(),-8192.,8192.);l.y=std::clamp(l.y+y->value(),-8192.,8192.);
         if(motion->currentIndex())l.followShake=motion->currentIndex()==1;
     }
@@ -637,6 +763,7 @@ void Window::markDirty(){
     if(draft.id.empty())return;
     if(editSub<0)for(auto &s:model().submodels)syncMarkers(model(),s);
     if(!draggingPart&&!store.equivalent(checkpoint,draft)){
+        if(dragLayer<0)preview->previous=preview->data;
         if(past.size()>=20)past.erase(past.begin());
         past.push_back(std::move(checkpoint));checkpoint=draft;future.clear();
     }
@@ -709,7 +836,7 @@ bool Window::resolveDirty(){
     return false;
 }
 void Window::loadDraft(){
-    draggingPart=false;past.clear();future.clear();dragLayer=-1;draft=savedModel();checkpoint=draft;editSub=-1;mark=0;dirty=false;
+    preview->solo.clear();preview->previous={};draggingPart=false;past.clear();future.clear();dragLayer=-1;draft=savedModel();checkpoint=draft;editSub=-1;mark=0;dirty=false;
     {QSignalBlocker a(modelMode),b(modelMs);
         modelMode->setCurrentIndex(draft.variationMode);
         modelMs->setEnabled(draft.variationMode!=1);modelMs->setValue(draft.variationMs);}
@@ -1076,6 +1203,77 @@ QWidget *Window::cardBody(QVBoxLayout *list,QString key,QString title,const std:
     return body;
 }
 
+void Window::inspectModel(){
+    if(draft.id.empty())return;
+    QStringList issues;
+    std::map<QByteArray,QString> hashes;
+    std::map<std::string,QRect> bounds;
+    qint64 full=0,trimmed=0,duplicates=0;
+    for(auto &file:imageFiles(draft)){
+        auto img=fitCanvas(QImage(store.imagePath(draft,file)),draft.width,draft.height);
+        if(img.isNull()){issues<<T("Нет PNG · ","Missing PNG · ")+qs(file);continue;}
+        auto hash=QCryptographicHash::hash(QByteArray::fromRawData(reinterpret_cast<const char*>(img.constBits()),img.sizeInBytes()),QCryptographicHash::Sha256);
+        auto r=textureBounds(img);bounds[file]=r;
+        qint64 bytes=qint64(r.width())*r.height()*4;
+        full+=img.sizeInBytes();trimmed+=bytes;
+        if(hashes.count(hash)){
+            issues<<T("Дубликат · ","Duplicate · ")+qs(file)+" = "+hashes[hash];duplicates+=bytes;
+        }else hashes[hash]=qs(file);
+    }
+    std::map<std::string,std::set<std::string>> groups;
+    std::set<std::string> ids;
+    for(auto &l:draft.layers){
+        ids.insert(l.id);
+        if(l.exclusive&&!l.group.empty())groups[l.group];
+        if(l.exclusive&&l.group.empty())issues<<T("Не задана группа · ","Missing group · ")+qs(l.name);
+    }
+    for(auto &l:draft.layers){
+        if(groups.count(l.group)&&l.trigger==LayerTrigger::Manual)groups[l.group].insert(l.id);
+        for(auto &p:l.anchors)if(!ids.count(p.first))issues<<T("Потеряна привязка · ","Missing anchor · ")+qs(l.name);
+    }
+    auto check=[&](QString name,const std::set<std::string> &look){
+        for(auto &id:look)if(!ids.count(id))issues<<name+T(" · нет части "," · missing part ")+qs(id);
+        for(auto &p:groups)if(!p.second.empty()&&std::count_if(p.second.begin(),p.second.end(),[&](auto &id){return look.count(id);})!=1)
+            issues<<name+" · "+qs(p.first)+T(" · выберите один вариант"," · select one variant");
+    };
+    std::set<std::string> defaults;
+    for(auto &l:draft.layers)if(l.enabled&&l.trigger==LayerTrigger::Manual)defaults.insert(l.id);
+    check(T("При запуске","Startup"),defaults);
+    for(auto &p:draft.looks)check(qs(p.first),p.second);
+    LayerPlayer player;player.bind({},draft);
+    std::set<size_t> outside;
+    auto scan=[&](const std::string &id,QString label){
+        for(auto &level:resolveProfile(draft,id).levels){
+            player.updateContext(draft,id,level.db);
+            if(level.image.empty()&&level.animation.empty()&&player.visible().empty())
+                issues<<label+QString(" · %1 dB · ").arg(level.db)+T("нет спрайта","no sprite");
+            for(auto &v:player.visible()){
+                auto &l=draft.layers[v.index];
+                auto pose=player.world(draft,v);
+                QTransform t;t.translate(draft.width/2.+pose.x,draft.height+pose.y);t.rotate(pose.angle);
+                t.scale(pose.scale,pose.scale);t.translate(-draft.width/2.,-draft.height);
+                if(bounds.count(v.image)&&!QRectF(0,0,draft.width,draft.height).contains(t.mapRect(QRectF(bounds[v.image]))))
+                    outside.insert(v.index);
+                if(!l.group.empty()&&groups.count(l.group)&&!l.exclusive)
+                    issues<<qs(l.group)+T(" · разные режимы группы"," · mixed group modes");
+            }
+        }
+    };
+    scan({},T("Основа","Base"));
+    for(auto &s:draft.submodels)scan(s.id,qs(s.name));
+    for(auto &p:draft.looks){player.wear(draft,p.second);scan({},qs(p.first));}
+    for(auto i:outside)issues<<T("За краем холста · ","Outside canvas · ")+qs(draft.layers[i].name);
+    issues.removeDuplicates();
+    auto mb=[](qint64 b){return QString::number(b/1e6,'f',2)+" MB";};
+    QString report=T("Текстуры до и после обрезки · ","Textures before and after crop · ")+mb(full)+" → "+mb(trimmed)
+        +T("\nЭкономия VRAM · ","\nVRAM saved · ")+mb(full-trimmed)
+        +T("\nМожно сэкономить на дубликатах · ","\nPotential duplicate savings · ")+mb(duplicates)
+        +T("\nОценка по PNG. Границы проверяются по начальным позам.","\nPNG estimate. Bounds use initial poses.");
+    QMessageBox result(QMessageBox::Information,T("Проверка модели","Model inspection"),report,QMessageBox::Ok,this);
+    result.setInformativeText(T("Замечаний · ","Findings · ")+QString::number(issues.size()));
+    if(!issues.isEmpty())result.setDetailedText(issues.join("\n"));
+    result.exec();
+}
 void Window::module(bool exporting){
     Model source=draft;
     QTemporaryDir temp;if(!temp.isValid())return;
@@ -1133,6 +1331,34 @@ void Window::module(bool exporting){
     for(auto &l:delta.levels)if(!l.idle.empty()&&std::none_of(draft.levels.begin(),draft.levels.end(),[&](auto &v){return v.db==l.db;})){
         QMessageBox::warning(this,"PNG-Mizer",hint->text());return;
     }
+    // Compare decoded pixels and event settings before copying any assets.
+    std::map<QString,std::string> digests;
+    auto signature=[&](const Idle &event,const Store &storage,const Model &owner){
+        Model tmp;tmp.levels.front().idle.push_back(event);
+        rewriteAssets(tmp,[&](std::string &file){
+            auto path=storage.imagePath(owner,file);
+            if(!digests.count(path)){
+                auto img=fitCanvas(QImage(path),owner.width,owner.height);
+                if(img.isNull())digests[path]=path.toStdString();
+                else digests[path]=QCryptographicHash::hash(QByteArray::fromRawData(
+                    reinterpret_cast<const char*>(img.constBits()),img.sizeInBytes()),QCryptographicHash::Sha256).toHex().toStdString();
+            }
+            file=digests[path];return true;
+        });
+        return tmp;
+    };
+    int skipped=0;
+    for(auto &added:delta.levels)if(!added.idle.empty()){
+        std::vector<Model> known;
+        for(auto &v:draft.levels)if(v.db==added.db)for(auto &e:v.idle)known.push_back(signature(e,store,draft));
+        auto duplicate=[&](const Idle &e){
+            auto sig=signature(e,staging,source);
+            if(std::any_of(known.begin(),known.end(),[&](auto &m){return store.equivalent(m,sig);})){++skipped;return true;}
+            known.push_back(std::move(sig));return false;
+        };
+        added.idle.erase(std::remove_if(added.idle.begin(),added.idle.end(),duplicate),added.idle.end());
+    }
+    if(skipped)QMessageBox::information(this,"PNG-Mizer",T("Пропущено повторных анимаций · ","Duplicate animations skipped · ")+QString::number(skipped));
     std::map<std::string,std::string> files;
     for(auto &file:imageFiles(delta)){
         auto name=store.importPng(draft,staging.imagePath(source,file));
@@ -1168,6 +1394,52 @@ void Window::addLayer(bool sequence){
 }
 void Window::layerOptions(QVBoxLayout *box,size_t n){
     const auto &layer=model().layers[n];
+    auto *groupRow=new QHBoxLayout;box->addLayout(groupRow);
+    auto *group=new QLineEdit(qs(layer.group));group->setMaxLength(80);
+    group->setPlaceholderText(T("Группа, например Волосы","Group, e.g. Hair"));groupRow->addWidget(group);
+    auto *single=new QCheckBox(T("Один вариант","Exclusive"));groupRow->addWidget(single);
+    single->setChecked(layer.exclusive);
+    connect(group,&QLineEdit::editingFinished,this,[this,n,group,single]{
+        auto &l=model().layers[n];auto key=group->text().trimmed().toStdString();if(l.group==key)return;
+        l.group=key;
+        for(auto &other:model().layers)if(&other!=&l&&other.group==key){l.exclusive=other.exclusive;break;}
+        QSignalBlocker block(single);single->setChecked(l.exclusive);markDirty();
+    });
+    connect(single,&QCheckBox::toggled,this,[this,n](bool on){
+        auto &l=model().layers[n];l.exclusive=on;
+        if(!l.group.empty())for(auto &other:model().layers)if(other.group==l.group)other.exclusive=on;
+        markDirty();refreshLayers();
+    });
+    auto *lock=new QCheckBox(T("Закрепить положение","Lock placement"));groupRow->addWidget(lock);lock->setChecked(layer.locked);
+    connect(lock,&QCheckBox::toggled,this,[this,n](bool on){model().layers[n].locked=on;markDirty();refreshLayers();});
+    auto *inherit=new QCheckBox(T("Следовать за скрытым родителем","Follow hidden parent"));
+    box->addWidget(inherit);inherit->setChecked(layer.followHidden);inherit->setEnabled(!layer.locked);
+    connect(inherit,&QCheckBox::toggled,this,[this,n](bool on){model().layers[n].followHidden=on;markDirty();});
+    button(T("Привязки к вариантам…","Variant anchors…"),box,[this,n]{
+        QDialog dlg(this);dlg.setWindowTitle(T("Поправка при активной части","Offset for active part"));
+        auto *form=new QFormLayout(&dlg);auto *target=new QComboBox;
+        auto anchors=draft.layers[n].anchors;
+        for(auto &v:draft.layers)if(v.id!=draft.layers[n].id)target->addItem(qs(v.name),qs(v.id));
+        form->addRow(T("Вариант","Variant"),target);
+        auto *on=new QCheckBox(T("Использовать привязку","Use anchor"));form->addRow(on);
+        auto *x=number(0,-8192,8192,1,1),*y=number(0,-8192,8192,1,1);
+        auto *s=number(100,1,400,1,1),*a=number(0,-360,360,1,1);
+        form->addRow("X",x);form->addRow("Y",y);form->addRow("%",s);form->addRow("°",a);
+        auto key=[&]{return target->currentData().toString().toStdString();};
+        auto load=[&]{
+            QSignalBlocker bx(x),by(y),bs(s),ba(a),bo(on);
+            bool exists=anchors.count(key());on->setChecked(exists);auto p=exists?anchors.at(key()):Pose{};
+            x->setValue(p.x);y->setValue(p.y);s->setValue(p.scale*100);a->setValue(p.angle);
+            for(auto *w:{x,y,s,a})w->setEnabled(exists);
+        };
+        auto save=[&]{anchors[key()]={x->value(),y->value(),s->value()/100,a->value()};};
+        for(auto *w:{x,y,s,a})connect(w,&QDoubleSpinBox::valueChanged,&dlg,save);
+        connect(on,&QCheckBox::toggled,&dlg,[&](bool active){if(active)save();else anchors.erase(key());load();});
+        connect(target,&QComboBox::currentIndexChanged,&dlg,load);load();
+        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);form->addRow(buttons);
+        connect(buttons,&QDialogButtonBox::accepted,&dlg,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dlg,&QDialog::reject);
+        if(dlg.exec()==QDialog::Accepted){draft.layers[n].anchors=std::move(anchors);markDirty();}
+    })->setEnabled(!layer.locked&&draft.layers.size()>1);
     auto *motion=new QHBoxLayout;box->addLayout(motion);
     auto follow=[&](QString text,bool Layer::*flag){
         auto *w=new QCheckBox(text);motion->addWidget(w);w->setChecked(layer.*flag);
@@ -1177,7 +1449,7 @@ void Window::layerOptions(QVBoxLayout *box,size_t n){
     follow(T("Дыхание","Breathing"),&Layer::followBreath);
     follow(T("Качание","Sway"),&Layer::followSway);
     auto *expand=new QPushButton(T("Метки и положение","Markers and placement"));expand->setCheckable(true);
-    box->addWidget(expand);
+    box->addWidget(expand);expand->setEnabled(!layer.locked);
     auto *panel=new QWidget;box->addWidget(panel);panel->hide();
     connect(expand,&QPushButton::toggled,panel,&QWidget::setVisible);
     auto *layout=new QVBoxLayout(panel);
@@ -1307,7 +1579,7 @@ void Window::refreshLayers(){
         auto *behind=new QCheckBox(T("Позади модели","Behind avatar"));behind->setChecked(l.behind);box->addWidget(behind);
         connect(behind,&QCheckBox::toggled,this,[this,n](bool v){model().layers[n].behind=v;markDirty();});
         auto *form=new QFormLayout;box->addLayout(form);
-        auto *parentBox=new ScrollSafe<QComboBox>;parentBox->addItem(T("Без родителя","No parent"),QString());
+        auto *parentBox=new ScrollSafe<QComboBox>;parentBox->setEnabled(!l.locked);parentBox->addItem(T("Без родителя","No parent"),QString());
         for(const auto &candidate:model().layers){
             std::set<std::string> seen{l.id};auto *ancestor=&candidate;
             while(ancestor&&seen.insert(ancestor->id).second){
@@ -1350,7 +1622,7 @@ void Window::refreshLayers(){
             {QSignalBlocker block(minimum);minimum->setValue(layer.minDb);}markDirty();
         });
         auto field=[&](const QString &label,double value,double lo,double hi,double step,double factor,double Layer::*member,const QString &suffix){
-            auto *w=number(value*factor,lo,hi,step,1,suffix);form->addRow(label,w);
+            auto *w=number(value*factor,lo,hi,step,1,suffix);w->setEnabled(!l.locked);form->addRow(label,w);
             connect(w,&QDoubleSpinBox::valueChanged,this,[this,n,member,factor](double v){model().layers[n].*member=v/factor;markDirty();});
         };
         field("X",l.x,-8192,8192,1,1,&Layer::x," px");
@@ -1359,7 +1631,11 @@ void Window::refreshLayers(){
         field(T("Ось Y от низа","Pivot Y from bottom"),l.pivotY,-8192,8192,1,1,&Layer::pivotY," px");
         field(T("Масштаб","Scale"),l.scale,1,400,1,100,&Layer::scale," %");
         field(T("Поворот","Rotation"),l.angle,-180,180,1,1,&Layer::angle,"°");
-        button(T("Переместить на холсте","Move on canvas"),box,[this,n]{dragLayer=int(n);preview->setCursor(Qt::SizeAllCursor);});
+        button(T("Переместить на холсте","Move on canvas"),box,[this,n]{dragLayer=int(n);preview->setCursor(Qt::SizeAllCursor);preview->setFocus();})->setEnabled(!l.locked);
+        button(T("Показать отдельно","Solo"),box,[this,n]{
+            auto &id=model().layers[n].id;
+            preview->solo=preview->solo==id?std::string{}:id;preview->update();
+        });
         layerOptions(box,n);
         auto *extra=new QHBoxLayout;box->addLayout(extra);
         auto duplicate=[this,n]{auto copy=model().layers[n];copy.id=QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
@@ -1378,7 +1654,10 @@ void Window::refreshLayers(){
         actions->addStretch();
         button(T("Удалить слой","Delete layer"),actions,[this,n]{
             if(QMessageBox::question(this,T("Удалить слой","Delete layer"),T("Удалить слой из черновика?","Delete layer from draft?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
-            auto &layers=model().layers;for(auto &child:layers)if(child.parent==layers[n].id)child.parent.clear();layers.erase(layers.begin()+n);refreshLayers();markDirty();
+            auto &layers=model().layers;
+            for(auto &child:layers){if(child.parent==layers[n].id)child.parent.clear();child.anchors.erase(layers[n].id);}
+            for(auto &look:draft.looks)look.second.erase(layers[n].id);
+            preview->solo.clear();layers.erase(layers.begin()+n);refreshLayers();markDirty();
         });
     }
     list->addStretch();
@@ -1413,7 +1692,14 @@ QWidget *Window::createEmotionDock(){
         for(auto &[id,b]:quickButtons)if(b->isChecked()!=(id==active)){QSignalBlocker guard(b);b->setChecked(id==active);}
         if(active!=quickEmotionId)refreshQuickIdle();
         if(!quickLayerButtons.empty()){
-            const auto layers=dockPlayer().activeLayers();
+            for(auto &[name,ids]:dockModel().looks){
+        button(T("Образ · ","Look · ")+qs(name),quickLayerLayout,[this,modelId=dockModel().id,ids=ids]{
+            preview->previous=preview->data;
+            engine.wear(modelId,ids);
+            for(auto &t:outputs.snapshot(true))if(t.model==modelId)t.player->wear(modelId,ids);
+        });
+    }
+    const auto layers=dockPlayer().activeLayers();
             for(auto &[id,b]:quickLayerButtons)if(b->isChecked()!=bool(layers.count(id))){QSignalBlocker guard(b);b->setChecked(layers.count(id)!=0);}
         }
     });
@@ -1440,12 +1726,19 @@ void Window::refreshEmotionDock(){
     }
     quickLayerButtons.clear();
     while(auto *item=quickLayerLayout->takeAt(0)){delete item->widget();delete item;}
+    for(auto &[name,ids]:dockModel().looks){
+        button(T("Образ · ","Look · ")+qs(name),quickLayerLayout,[this,modelId=dockModel().id,ids=ids]{
+            preview->previous=preview->data;
+            engine.wear(modelId,ids);
+            for(auto &t:outputs.snapshot(true))if(t.model==modelId)t.player->wear(modelId,ids);
+        });
+    }
     const auto layers=dockPlayer().activeLayers();
     if(dockModel().layers.empty())quickLayerLayout->addWidget(new QLabel(T("Нет слоёв","No layers")));
     for(const auto &l:dockModel().layers){
         auto *b=new QPushButton(qs(l.name));b->setCheckable(true);b->setChecked(layers.count(l.id)!=0);quickLayerLayout->addWidget(b);quickLayerButtons.emplace(l.id,b);
         connect(b,&QPushButton::clicked,this,[this,modelId=dockModel().id,id=l.id,name=l.name]{
-            engine.toggleLayer(modelId,id);
+            preview->previous=preview->data;engine.toggleLayer(modelId,id);
             for(auto &t:outputs.snapshot(true)){
                 if(t.model==modelId)t.player->toggleLayer(modelId,id);
                 else for(const auto &m:models)if(m.id==t.model)
@@ -1493,7 +1786,7 @@ void Window::updatePreview(){
     const auto next=engine.preview();
     const auto &old=preview->data;
     const bool layersChanged=next.layers.size()!=old.layers.size()||!std::equal(next.layers.begin(),next.layers.end(),old.layers.begin(),[](const auto &a,const auto &b){
-        return a.image.cacheKey()==b.image.cacheKey()&&a.x==b.x&&a.y==b.y&&a.scale==b.scale&&a.angle==b.angle&&a.behind==b.behind&&a.shake==b.shake&&a.breath==b.breath&&a.sway==b.sway;
+        return a.id==b.id&&a.image.cacheKey()==b.image.cacheKey()&&a.x==b.x&&a.y==b.y&&a.scale==b.scale&&a.angle==b.angle&&a.behind==b.behind&&a.shake==b.shake&&a.breath==b.breath&&a.sway==b.sway;
     });
     const bool changed=layersChanged||next.image.cacheKey()!=old.image.cacheKey()||next.width!=old.width||next.height!=old.height||
         next.frame.scale!=old.frame.scale||next.frame.dx!=old.frame.dx||next.frame.dy!=old.frame.dy||next.frame.angle!=old.frame.angle;
@@ -1503,7 +1796,7 @@ void Window::updatePreview(){
     const bool meterChanged=int(meter->db)!=int(next.frame.db)||meter->level!=newLevel;
     meter->db=next.frame.db;meter->level=newLevel;if(meter->isVisible()&&meterChanged)meter->update();
     const auto &p=preview->data;
-    const double memory=double(p.width)*p.height*4*p.textures/1048576.;
+    const double memory=engine.textureBytes.load()/1e6;
     const auto text=QString(T("%1 дБ · %2×%3 · %4 PNG / %5 MiB%6","%1 dB · %2×%3 · %4 PNG / %5 MiB%6")).arg(meter->db,0,'f',1).arg(p.width).arg(p.height)
         .arg(qulonglong(p.textures)).arg(memory,0,'f',1).arg(p.loading?T("\nЗагрузка модели…","\nLoading model…"):QString());
     if(status->text()!=text)status->setText(text);
