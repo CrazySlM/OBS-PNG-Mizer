@@ -7,6 +7,14 @@
 using namespace mizer;
 int main(){
     {
+        Model m;Layer eyes;eyes.id="eyes";eyes.enabled=true;eyes.image="open";
+        LayerIdle blink;blink.image="blink";blink.duration=.15;eyes.events.push_back(blink);m.layers.push_back(eyes);
+        LayerPlayer p;p.bind({},m);
+        assert(!p.playEvent(m,"eyes",1)&&p.playEvent(m,"eyes",0));p.step(m,.05);
+        assert(p.visible().front().image=="blink");p.updateContext(m,"",-20);p.step(m,.02);
+        assert(p.visible().front().image=="blink");p.step(m,.20);assert(p.visible().front().image=="open");
+    }
+    {
         Model m;Layer hair;hair.id="A";hair.group="hair";hair.exclusive=true;hair.enabled=true;
         auto other=hair;other.id="B";other.enabled=false;
         Layer pin;pin.id="pin";pin.anchors["B"]={7,3,1,0};pin.parent="root";pin.followHidden=true;

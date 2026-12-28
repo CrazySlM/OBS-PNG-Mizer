@@ -150,6 +150,7 @@ class LayerPlayer {
 public:
     struct Item {size_t index; Playback playback; std::string image;};
     std::set<std::string> outfit(const Model &)const;
+    bool playEvent(const Model &,const std::string &,size_t);
     void wear(const Model &,const std::set<std::string>&);
     Pose world(const Model &,const Item &) const;
     void bind(const Model &old,const Model &model);

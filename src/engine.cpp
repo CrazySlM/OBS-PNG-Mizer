@@ -142,6 +142,10 @@ std::set<std::string> Engine::activeLayers(){
     return ids;
 }
 void Engine::clearEmotion(){std::lock_guard guard(mutex);selection.clear();refreshProfile();}
+void Engine::playEvent(const std::string &modelId,const std::string &id,size_t j){
+    std::lock_guard guard(mutex);
+    if(current.model.id==modelId&&requested.model.id==modelId)layerPlayer.playEvent(current.model,id,j);
+}
 void Engine::triggerIdle(const std::string &modelId,const std::string &emotionId,int db,size_t index,const std::string &name){
     std::lock_guard guard(mutex);
     if(current.model.id!=modelId||requested.model.id!=modelId||selection.active()!=emotionId)return;

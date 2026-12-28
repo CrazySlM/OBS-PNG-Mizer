@@ -323,6 +323,18 @@ void LayerPlayer::initTrack(Track &t,const Layer &l){
     t=Track{};
     for(const auto &e:l.events)t.waits.push_back(delay(e));
 }
+bool LayerPlayer::playEvent(const Model &m,const std::string &id,size_t j){
+    for(auto &[i,t]:tracks){
+        auto &l=m.layers[i];
+        if(l.id!=id||j>=l.events.size()||!l.allows(activeDb))continue;
+        auto &e=l.events[j];
+        if(!e.reveal&&std::none_of(items.begin(),items.end(),[i](auto &v){return v.index==i;}))return false;
+        t.playing=int(j);t.left=e.animation.empty()?e.duration:animationDuration(e.animation);
+        t.clip.reset();t.image=t.clip.advance(e.animation,e.image,0,false);
+        rebuild(m);return true;
+    }
+    return false;
+}
 void LayerPlayer::step(const Model &m,double dt){
     for(auto &[i,v]:hidden)v.image=v.playback.advance(m.layers[i].animation,m.layers[i].image,dt,true);
     bool changed=false;

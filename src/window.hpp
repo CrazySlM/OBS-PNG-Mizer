@@ -15,6 +15,9 @@
 #include <QSpinBox>
 #include <QTimer>
 #include <QPointer>
+#include <QCache>
+#include <QScrollArea>
+#include <QTabBar>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <functional>
@@ -80,6 +83,30 @@ private:
     void restoreEdit(bool redo);
     void batchLayers();
     void looks();
+    QTabBar *workspace=nullptr,*settingsNav=nullptr;
+    QScrollArea *browser=nullptr,*inspector=nullptr,*gallery=nullptr;
+    QPushButton *libraryToggle=nullptr;
+    QLabel *modelTitle=nullptr,*hint=nullptr;
+    QWidget *libraryPane=nullptr,*stage=nullptr,*emotionBar=nullptr,*voiceBar=nullptr;
+    QVBoxLayout *mainLayout=nullptr,*stageLayout=nullptr;
+    QCache<QString,QImage> artwork{96};
+    std::string picked;
+    size_t sheet=0;
+    int mode=4;
+    bool localPose=false;
+    void changeMode(int);
+    void refreshStudio();
+    void showParts(QVBoxLayout*,QVBoxLayout*);
+    void showActions(QVBoxLayout*);
+    void showChannels(QVBoxLayout*);
+    void showLooks(QVBoxLayout*);
+    void showGallery(QVBoxLayout*,QVBoxLayout*);
+    void editPart(size_t);
+    void anchorDialog(size_t);
+    void wearDraft(const std::set<std::string>&);
+    std::set<std::string> currentLook()const;
+    QImage sprite(const std::string&);
+    QPixmap portrait(const std::set<std::string>&,int);
     bool draggingPart=false;
     bool dirty=false;
     QPushButton *saveButton;
