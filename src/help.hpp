@@ -2,8 +2,9 @@
 #pragma once
 namespace mizer {
 inline const char *faqHtml=R"FAQ(
-<h2>Редактор 2.2</h2>
-<p>Кнопка <b>Модели</b> показывает библиотеку. В разделе <b>Части модели</b> выберите миниатюру слева, затем настройте положение справа. В разделе <b>Сочетания</b> выберите готовый набор. Сохраните его во вкладке <b>Быстрые действия</b>. Для детальных настроек используйте <b>Все настройки части</b> или вкладку <b>Настройки</b>.</p>
+<h2>Редактор 2.3</h2>
+<p><b>Предпросмотр</b> позволяет временно проверить эмоции, громкость, слои, анимации и сочетания. Эти действия не меняют сохранённую модель и эфир. Сброс теста возвращает исходное состояние. Для изменения модели откройте <b>Настройки модели</b>. Основная модель и эмоции расположены в одной строке. <b>Настройки плагина</b> содержат язык, обновления, FAQ и ресурсы.</p>
+<p>Уровни громкости содержат спрайты и свои IDLE; эффекты и голос настраиваются для выбранного состояния. В Частях модели и Аксессуарах откройте нужную карточку. Постоянный цикл и отдельные события находятся внутри Анимации слоя. Образы создаются и редактируются только в Настройки модели → Общее → Образы.</p>
 <h2>Части модели</h2>
 <p>Добавьте отдельные PNG, выберите родителя и задайте ось от нижнего центра холста. Скопируйте кадр и измените X, Y, масштаб или поворот. Поза меняется на границе кадра. Для синхронного движения задайте одинаковую длину циклов. Чтобы наследовать движение скрытого родителя, включите соответствующую настройку части.</p>
 <p>При потере PNG отмените сохранение для ручного восстановления.</p>
@@ -15,22 +16,22 @@ inline const char *faqHtml=R"FAQ(
 <li>Добавьте источник <b>OBS-PNG-Mizer</b> в сцену OBS и расположите его как обычную картинку.</li>
 <li>Откройте редактор OBS-PNG-Mizer через меню «Сервис». Это отдельное окно с обычной кнопкой разворачивания на весь экран. В «Док-панелях» доступна панель «PNG-Mizer: Быстрые действия».</li>
 <li>В свойствах каждого источника OBS-PNG-Mizer выберите модель и микрофон.</li>
-<li>Во вкладке «Настройки» выберите крайнюю левую метку −60 дБ и нажмите «Выбрать PNG». Это изображение молчания.</li>
+<li>В Настройки модели → Уровни громкости выберите крайнюю левую метку −60 дБ и нажмите «Выбрать PNG». Это изображение молчания.</li>
 <li>Начните говорить. По шкале увидите громкость своего голоса. Добавьте метку для речи (например, −35 дБ) и назначьте ей PNG. Добавьте столько уровней, сколько нужно. Перетащите метку для изменения порога.</li>
-<li>Для моргания выберите нужную метку и нажмите «+ IDLE». Загрузите моргающий PNG, установите от 3 до 7 секунд и длительность 0,12 секунды. Повторите для других меток.</li>
+<li>Для моргания выберите нужную метку, откройте IDLE и реакции и добавьте анимацию. Загрузите моргающий PNG, установите от 3 до 7 секунд и длительность 0,12 секунды. Повторите для других меток.</li>
 </ol>
 <h2>Точная настройка меток и IDLE</h2>
 <p>Выберите голосовую метку и введите порог в поле под шкалой. Нажмите «Применить». Метки могут пересекаться при перетаскивании, но одинаковые значения запрещены. У каждой метки общий случайный таймер. Галочка «Отдельный таймер» исключает конкретный IDLE из общего и задаёт ему собственный интервал. Шанс 0% исключает PNG из выбора; 100% всегда запускает выбранное IDLE. При общем таймере сначала выбирается один включённый PNG с шансом выше 0%, затем проверяется его шанс. Новый интервал начинается после показа или неудачи.</p>
 <h2>Размер источника</h2>
-<p>Во вкладке Общие укажите ширину и высоту от 16 до 4096 пикселей (по умолчанию 512×512). Кнопка «Размер из PNG молчания» заполнит поля пропорциями исходной картинки; нажмите «Применить размер». PNG вписываются без растяжения, по центру снизу. При смене холста OBS может изменить размер источника в сцене; при необходимости поправьте трансформацию OBS.</p>
+<p>В Настройки модели → Общее укажите ширину и высоту от 16 до 4096 пикселей (по умолчанию 512×512). Кнопка «Размер из PNG молчания» заполнит поля пропорциями исходной картинки; размер применяется сразу. PNG вписываются без растяжения, по центру снизу. При смене холста OBS может изменить размер источника в сцене; при необходимости поправьте трансформацию OBS.</p>
 <p>Оценка текстур: ширина × высота × 4 байта × количество уникальных PNG. Например, 1024×512 — 2 МиБ на PNG. Во время загрузки новой модели нужна дополнительная память.</p>
 <h2>Язык</h2>
-<p>Во вкладке Общие выберите Auto (OBS), Русский или English. Перезапустите OBS, чтобы применить язык.</p>
+<p>В Настройки плагина → Общее выберите Auto (OBS), Русский или English. Перезапустите OBS, чтобы применить язык.</p>
 <h2>Дыхание и дрожание</h2>
-<p>В настройках откройте «Громкость и движение». Включите нужный эффект. Режим «По громкости» усиливает движение при речи. Для новых моделей оба эффекта по умолчанию включены в режиме «По громкости». Раскачивание задаётся в градусах (0 отключает его). Режим «Постоянное» работает даже в тишине.</p>
+<p>В Настройках модели откройте Эффекты и голос. Включите нужный эффект. Режим «По громкости» усиливает движение при речи. Для новых моделей оба эффекта по умолчанию включены в режиме «По громкости». Раскачивание задаётся в градусах (0 отключает его). Режим «Постоянное» работает даже в тишине.</p>
 <h2>Эмоции</h2>
-<p>Нажмите «+ Эмоция», затем настройте нужные PNG и параметры. Серые значения берутся из основной модели. Измените отдельное поле, чтобы задать собственное значение; «Сброс» или «От родителя» возвращает наследование. Собственные метки появляются при первом изменении шкалы. Сброс меток сохраняет PNG и IDLE на совпадающих порогах. При добавлении первого собственного IDLE список родителя заменяется; изменение унаследованного таймера или картинки в списке копирует список в эмоцию. «Без IDLE» явно отключает IDLE; «Вернуть IDLE родителя» возвращает наследование.</p>
-<p>Кнопка с названием эмоции переключает её, повторное нажатие возвращает основную модель. «Удерживать» действует до отпускания. Для быстрого переключения можно открыть док «PNG-Mizer: Быстрые действия» в OBS. Переключение и удержание доступны как отдельные горячие клавиши OBS (поиск PNG-Mizer).</p>
+<p>Нажмите + рядом с основной моделью, затем настройте нужные PNG и параметры. Серые значения берутся из основной модели. Измените отдельное поле, чтобы задать собственное значение; «Сброс» или «От родителя» возвращает наследование. Собственные метки появляются при первом изменении шкалы. Сброс меток сохраняет PNG и IDLE на совпадающих порогах. При добавлении первого собственного IDLE список родителя заменяется; изменение унаследованного таймера или картинки в списке копирует список в эмоцию. «Без IDLE» явно отключает IDLE; «Вернуть IDLE родителя» возвращает наследование.</p>
+<p>Выберите основную модель или эмоцию в общей строке состояния. Для эфира используйте док или горячие клавиши. Для быстрого переключения можно открыть док «PNG-Mizer: Быстрые действия» в OBS. Переключение и удержание доступны как отдельные горячие клавиши OBS (поиск PNG-Mizer).</p>
 <h2>GIF и редактор кадров</h2>
 <p>PNG/GIF принимает обычную картинку или GIF. GIF один раз превращается в последовательность PNG с длительностями кадров, хранится в модели и заранее загружается в VRAM. Основной образ зациклен, IDLE проигрывается один раз. Кнопка «Редактор кадров» позволяет добавлять PNG, менять порядок и длительность. До 180 кадров, до 256 MiB текстур на анимацию при импорте/редактировании, минимум 40 мс на кадр.</p>
 <h2>Ручные IDLE</h2><p>Укажите название рядом с «Включено». Док «PNG-Mizer: Быстрые действия» показывает все именованные IDLE текущей основной модели или активной эмоции независимо от громкости. Кнопка запускает один показ вне расписания; смена голосовой метки прерывает его. Выключенный автозапуск не мешает ручному запуску. Блоки «Эмоции» и IDLE можно скрывать независимо.</p>
@@ -41,17 +42,18 @@ inline const char *faqHtml=R"FAQ(
 <li>Если модель не реагирует на голос, проверьте микшер OBS, привязку звука в свойствах источника и пороги в редакторе.</li>
 <li><b>PNG не видно?</b> Проверьте базовую картинку, видимость источника в сцене и дождитесь окончания загрузки. Используйте PNG с прозрачным фоном.</li>
 <li><b>Моргание слишком быстрое или долгое?</b> Интервал задаётся в секундах, как и длительность. 0,12 с = 120 мс. IDLE прерывается при смене громкости.</li>
-<li><b>Где модели?</b> Кнопка «Открыть папку модели» во вкладке Общие. Загруженные файлы копируются туда автоматически. При обновлении DLL модели сохраняются.</li>
+<li><b>Где модели?</b> Кнопка «Открыть папку модели» в Настройки модели → Общее. Загруженные файлы копируются туда автоматически. При обновлении DLL модели сохраняются.</li>
 <li><b>Как снизить нагрузку?</b> Закройте окно редактора, когда не нужен предпросмотр. Источник продолжит работать в сцене; текстуры остаются в видеопамяти. Размеры холста задаются в настройках модели. Большой холст увеличивает использование VRAM.</li>
 </ul>
 <h2>Поддержка разработки</h2><p><a href="https://boosty.to/crazyb0t">Boosty</a> · <a href="https://new.donatepay.ru/@CrazySim">DonatePay</a> · <a href="https://www.donationalerts.com/r/crazysim">DonationAlerts</a></p>
 <h3>Как менять одежду и причёски?</h3>
-<p>Укажите одинаковое имя группы и включите Один вариант. В Образах выберите сочетание, запомните его, нажмите OK и сохраните модель. Образы доступны в доке. Для нескольких аксессуаров выключите Один вариант. Кнопка Все завершает изолированный просмотр.</p>
+<p>Укажите одинаковое имя группы и включите Один вариант. В Настройки модели → Общее → Образы выберите сочетание, запомните его, нажмите Применить и сохраните модель. Образы доступны в доке. Для нескольких аксессуаров выключите Один вариант. Кнопка Все завершает изолированный просмотр.</p>
 <hr><p><b>OBS-PNG-Mizer</b> · Идея и проект: CrazySlM. Реализация и документация совместно с ChatGPT (OpenAI). GPL-2.0-or-later.</p>
 )FAQ";
 inline const char *faqHtmlEn=R"FAQ(
-<h2>Editor 2.2</h2>
-<p>Open the library with <b>Models</b>. Select a part on the left and adjust placement on the right. Browse <b>Combinations</b> and save a look in <b>Quick actions</b>. Open <b>All part settings</b> or <b>Settings</b> for advanced controls.</p>
+<h2>Editor 2.3</h2>
+<p><b>Preview</b> temporarily tests expressions, volume, layers, animations and combinations. Test actions do not change the saved model or live OBS sources. Reset test restores the initial state. Edit in <b>Model settings</b>. The base model and expressions share one strip. <b>Plugin settings</b> contains language, updates, FAQ and resources.</p>
+<p>Voice levels contain their own sprites and idle events; Effects and voice applies to the selected state. Under Model parts or Accessories, expand a card, then Layer animation to edit the continuous loop or individual events. Create and edit looks only in Model settings → General → Looks.</p>
 <h2>Model parts</h2>
 <p>Add PNG parts, choose a parent and set the pivot relative to the bottom centre. Duplicate frames and edit offset, rotation and scale. The pose changes at frame boundaries. Enable Follow hidden parent to inherit motion when the parent is hidden. If a PNG is missing, cancel saving to restore it manually.</p>
 <h2>First run</h2>
@@ -62,22 +64,22 @@ inline const char *faqHtmlEn=R"FAQ(
 <li>Add an <b>OBS-PNG-Mizer</b> source to your OBS scene and position it like an image.</li>
 <li>Open OBS-PNG-Mizer from the Tools menu. The editor is a regular maximizable window. The Docks menu contains PNG-Mizer: Quick actions.</li>
 <li>Choose a model and audio input in each OBS source’s properties.</li>
-<li>In Settings, select the leftmost −60 dB marker and click Choose PNG. This is the silent image.</li>
+<li>In Model settings → Voice levels, select the leftmost −60 dB marker and click Choose PNG. This is the silent image.</li>
 <li>Speak and watch the meter. Add a marker for speech (for example, −35 dB) and assign a PNG. Add as many levels as you need. Drag markers to adjust thresholds.</li>
-<li>For blinking, select the desired marker and click + IDLE. Add a blinking PNG, set the interval to 3–7 seconds and duration to 0.12 seconds. Repeat for other markers.</li>
+<li>For blinking, select the desired marker, open Idle and reactions and add an animation. Add a blinking PNG, set the interval to 3–7 seconds and duration to 0.12 seconds. Repeat for other markers.</li>
 </ol>
 <h2>Exact markers and idle timing</h2>
 <p>Select a marker and type its threshold below the meter, then Apply. Markers may cross when dragged, but duplicate thresholds are not allowed. Every marker has a shared random timer. Enable Independent timer on a specific idle to give it a separate countdown instead. Chance 0% excludes an image; 100% always triggers when selected. The shared timer chooses one enabled PNG with positive chance, then rolls its chance. A new interval starts after playback or a failed roll.</p>
 <h2>Source size</h2>
-<p>In Model, choose a width and height between 16 and 4096 pixels (default 512×512). <b>Size from silent PNG</b> fills the fields from the original image; click <b>Apply size</b>. PNGs fit the canvas without stretching, aligned bottom-center. OBS may change the source size in your scene; adjust its transform if needed.</p>
+<p>In Model settings → General, choose a width and height between 16 and 4096 pixels (default 512×512). <b>Size from silent PNG</b> fills the fields from the original image; the new size applies live. PNGs fit the canvas without stretching, aligned bottom-center. OBS may change the source size in your scene; adjust its transform if needed.</p>
 <p>Estimated texture memory: width × height × 4 bytes × unique PNG count. For example, 1024×512 requires 2 MiB per PNG. Extra RAM and VRAM are used while loading a model.</p>
 <h2>Language</h2>
-<p>Choose Auto (OBS), Russian or English in Model. Restart OBS to apply the language.</p>
+<p>Choose Auto (OBS), Russian or English in Plugin settings → General. Restart OBS to apply the language.</p>
 <h2>Breathing and shake</h2>
-<p>Open Effects. Enable the desired effect. By volume increases motion during louder speech. New models default to both effects on in By volume mode. Sway is optional; 0 disables it. Always also works in silence.</p>
+<p>Open Model settings → Effects and voice. Enable the desired effect. By volume increases motion during louder speech. New models default to both effects on in By volume mode. Sway is optional; 0 disables it. Always also works in silence.</p>
 <h2>Emotions</h2>
-<p>Click + Emotion, then choose PNGs and edit settings. Gray values are inherited from the base model. Edit a field to override it; Reset or Parent restores inheritance. The first marker edit creates independent markers. Resetting markers retains PNG and idle overrides on matching thresholds. Adding the first custom idle replaces the parent list; editing an inherited timer or list item copies the list into the emotion. Disable idle explicitly turns idle off; Reset idle to parent restores inheritance.</p>
-<p>Click an emotion to toggle it; click again to return to the base. Hold activates it until released. Open PNG-Mizer: Quick actions in the OBS Docks menu for quick switching. Toggle and hold have separate OBS hotkeys (search PNG-Mizer).</p>
+<p>Click + next to Base model in Model settings, then choose PNGs and edit settings. Gray values are inherited from the base model. Edit a field to override it; Reset or Parent restores inheritance. The first marker edit creates independent markers. Resetting markers retains PNG and idle overrides on matching thresholds. Adding the first custom idle replaces the parent list; editing an inherited timer or list item copies the list into the emotion. Disable idle explicitly turns idle off; Reset idle to parent restores inheritance.</p>
+<p>Select the base model or an expression in the state strip. For live control use the dock or OBS hotkeys. Open PNG-Mizer: Quick actions in the OBS Docks menu for quick switching. Toggle and hold have separate OBS hotkeys (search PNG-Mizer).</p>
 <h2>GIF and frame editor</h2>
 <p>PNG/GIF accepts static images or GIF. GIF is decoded once on import into timed PNG frames stored in the model and preloaded to VRAM. Base clips loop; idle plays once. Frame editor lets you add PNGs, reorder frames and set durations. Up to 180 frames, 256 MiB texture budget per clip on import/edit, minimum 40 ms per frame.</p>
 <h2>Manual idle</h2><p>Enter a name next to Enabled. The PNG-Mizer: Quick actions dock shows all named idle events of the active model/emotion, regardless of volume. Click to play once outside the schedule; changing voice marker interrupts playback. Automatic playback can be disabled without disabling the manual button. Emotion and idle sections can be hidden independently.</p>
@@ -88,12 +90,13 @@ inline const char *faqHtmlEn=R"FAQ(
 <li>Check the OBS mixer, source audio assignment and voice thresholds if the model does not respond.</li>
 <li><b>No PNG visible?</b> Check the silent image and source visibility in OBS and wait for loading. Use transparent PNGs.</li>
 <li><b>Blink too fast or too slow?</b> Intervals and durations use seconds. 0.12 seconds equals 120 ms. Idle stops when the voice level changes.</li>
-<li><b>Where are my models?</b> Open the model folder in General. Imported files are copied automatically. Updating the DLL preserves your models.</li>
+<li><b>Where are my models?</b> Open the model folder in Model settings → General. Imported files are copied automatically. Updating the DLL preserves your models.</li>
 <li><b>Reduce CPU usage?</b> Disable Preview or close the editor when it is not needed. The source continues to work in OBS. Textures remain in VRAM; larger canvases consume more VRAM.</li>
 </ul>
 <h2>Support development</h2><p><a href="https://boosty.to/crazyb0t">Boosty</a> · <a href="https://new.donatepay.ru/@CrazySim">DonatePay</a> · <a href="https://www.donationalerts.com/r/crazysim">DonationAlerts</a></p>
 <h3>How can I switch hair and clothing?</h3>
-<p>Enter the same group name for alternatives and enable Exclusive. Open Looks, save a combination, press OK and save the model. Switch saved looks in the dock. Disable Exclusive for multiple accessories. Click All to exit solo view.</p>
+<p>Enter the same group name for alternatives and enable Exclusive. Open Model settings → General → Looks, save a combination, press Apply and save the model. Switch saved looks in the dock. Disable Exclusive for multiple accessories. Click All to exit solo view.</p>
 <hr><p><b>OBS-PNG-Mizer</b> · Idea and project: CrazySlM. Implementation and documentation in collaboration with ChatGPT (OpenAI). GPL-2.0-or-later.</p>
 )FAQ";
 }
+

@@ -2,11 +2,15 @@
 
 [Русская версия](README.ru.md) | [Installation](docs/INSTALL.en.md) | [Specification](docs/SPEC.en.md) | [Development](docs/DEVELOPMENT.en.md) | [AI model prompt](AI-PROMPT.md)
 
-A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. Models work offline. The GitHub release check at OBS startup is enabled by default. Disable it or opt into pre-releases under Settings → General → Updates. Updates are installed manually.
+A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. Models work offline. The GitHub release check at OBS startup is enabled by default. Disable it or opt into pre-releases under Plugin settings → General → Updates. Updates are installed manually.
 
-**Target for 2.2.0** is OBS Studio 33.0.3 on Windows 10/11 x64.
+**Target for 2.3.0** is OBS Studio 33.0.3 on Windows 10/11 x64.
 
 **Create an import-ready model with AI:** copy the [ready-to-use AI prompt](AI-PROMPT.md) into ChatGPT, Claude or another assistant along with your character reference.
+
+## 2.3.0
+
+[Unified model settings and isolated preview](docs/RELEASE-2.3.0.md)
 
 ## 2.2.0
 
@@ -55,10 +59,10 @@ Create a new source per character. Choose its model and microphone in source pro
 1. Close OBS and install the Windows x64 build from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases) (Actions as fallback). Follow the [installation guide](docs/INSTALL.en.md).
 2. Add the **OBS-PNG-Mizer** source to a scene.
 3. Open **Tools → OBS-PNG-Mizer**. The optional quick panel is under **Docks → PNG-Mizer: Quick actions**.
-4. Select the model and microphone in OBS source properties. Select the silence marker and add its base PNG. Double-click the volume scale to add voice thresholds and assign PNGs. Enter exact dB or drag across neighboring markers.
-5. Add idle PNG/GIFs and configure shared or independent timers. Breathing and shake can be disabled.
-6. Under **General → Source size**, enter width and height or choose **Size from silent PNG**, then **Apply size**. Each model stores its own size.
-7. For English/Russian, choose the language in General and restart OBS. Native OBS/OS dialog buttons may follow the host language.
+4. Select the model and microphone in OBS source properties. Under **Model settings → Voice levels**, select the silence marker and add its base PNG. Double-click the volume scale to add voice thresholds and assign PNGs. Enter exact dB or drag across neighboring markers.
+5. Open **Idle and reactions** within the selected voice level and configure shared or independent timers. Configure breathing and shake in **Effects and voice**.
+6. Under **Model settings → General → Source size**, enter width and height or choose **Size from silent PNG**. Changes apply immediately. Each model stores its own size.
+7. For English/Russian, choose the language in Plugin settings → General and restart OBS. Native OBS/OS dialog buttons may follow the host language.
 
 ## Source size and performance
 
@@ -99,4 +103,5 @@ GPL-2.0-or-later. See [LICENSE](LICENSE). The project may be used, modified and 
 - GIF import converts to timed PNG frames; PNG frame editor for base and idle. Up to 180 frames, 256 MiB per clip at creation, minimum 40 ms.
 - Shared random timer plus per-idle independent timers; existing timer settings migrate.
 - New models default to voice-driven breathing and shake, optional sway. Existing model values are preserved.
+
 

@@ -423,11 +423,11 @@ void State::finishIdle(const VoiceProfile &m){
     }
     idleIndex=-1;manual=false;idleLeft=0;
 }
-bool State::triggerIdle(const VoiceProfile &m,size_t level,size_t index){
+bool State::triggerIdle(const VoiceProfile &m,size_t level,size_t index,bool previewTest){
     if(level>=m.levels.size()||index>=m.levels[level].idle.size())return false;
     const auto &i=m.levels[level].idle[index];
     // Именованное событие можно запустить вручную даже при выключенном автозапуске.
-    if(!i.button||i.name.empty()||(i.image.empty()&&i.animation.empty()))return false;
+    if((!previewTest&&(!i.button||i.name.empty()))||(i.image.empty()&&i.animation.empty()))return false;
     finishIdle(m);startIdle(m,level,index,true);return true;
 }
 void State::reset(const VoiceProfile &m) {
@@ -520,4 +520,5 @@ Frame State::step(const VoiceProfile &m, double db, double dt) {
     return f;
 }
 }
+
 

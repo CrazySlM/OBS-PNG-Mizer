@@ -146,14 +146,19 @@ bool Engine::playEvent(const std::string &modelId,const std::string &id,size_t j
     std::lock_guard guard(mutex);
     return current.model.id==modelId&&requested.model.id==modelId&&layerPlayer.playEvent(current.model,id,j);
 }
-void Engine::triggerIdle(const std::string &modelId,const std::string &emotionId,int db,size_t index,const std::string &name){
+void Engine::triggerIdle(const std::string &modelId,const std::string &emotionId,int db,size_t index,const std::string &name,bool previewTest){
     std::lock_guard guard(mutex);
     if(current.model.id!=modelId||requested.model.id!=modelId||selection.active()!=emotionId)return;
     const auto it=std::find_if(profile.levels.begin(),profile.levels.end(),[db](const Level &l){return l.db==db;});
     if(it==profile.levels.end()||index>=it->idle.size()||it->idle[index].name!=name)return;
-    if(state.triggerIdle(profile,size_t(it-profile.levels.begin()),index)){
+    if(state.triggerIdle(profile,size_t(it-profile.levels.begin()),index,previewTest)){
         frame=state.step(profile,frame.db,0);frame.emotionId=selection.active();
     }
+}
+void Engine::resetPreviewTests(){
+    std::lock_guard guard(mutex);
+    if(current.model.id!=requested.model.id||current.model.id.empty())return;
+    selection.clear();layerPlayer.bind(Model{},current.model);refreshProfile();
 }
 void Engine::setModel(Model model, QString dir){
     {
@@ -386,4 +391,5 @@ Engine::Preview Engine::preview(const std::string &solo){
     return result;
 }
 }
+
 
