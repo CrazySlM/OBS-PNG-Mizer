@@ -38,11 +38,11 @@ void tile(QPushButton *w,QPixmap icon,bool on){
 QVBoxLayout *panel(QScrollArea *area){
     auto scroll=area->verticalScrollBar()->value();
     if(auto *old=area->takeWidget()){
-        old->hide();old->deleteLater();
+        old->hide();old->setParent(area);old->deleteLater();
     }
     auto *body=new QWidget;auto *layout=new QVBoxLayout(body);
     layout->setContentsMargins(12,9,12,12);layout->setSpacing(6);area->setWidget(body);
-    QTimer::singleShot(0,body,[area,scroll]{area->verticalScrollBar()->setValue(scroll);});
+    QTimer::singleShot(0,body,[area,body,scroll]{if(area->widget()==body)area->verticalScrollBar()->setValue(scroll);});
     return layout;
 }
 using Groups=std::vector<std::vector<size_t>>;
@@ -64,6 +64,8 @@ void Window::changeMode(int next){
     QSettings prefs(store.root()+"/editor.ini",QSettings::IniFormat);
     if(isVisible())prefs.setValue("layout22/"+QString::number(mode),panes->saveState());
     mode=next;const bool settings=mode==4;
+    if(settings){panel(browser);panel(inspector);panel(gallery);artwork.clear();}
+    if(mode==3)sheet=0;
     preview->solo.clear();preview->compare=false;preview->unsetCursor();dragLayer=-1;
     settingsNav->setVisible(settings);pages->setVisible(settings);
     browser->setVisible(mode<3);inspector->setVisible(!settings);
@@ -73,6 +75,7 @@ void Window::changeMode(int next){
     if(settings)mainLayout->insertWidget(mainLayout->indexOf(meter),voiceBar);
     else stageLayout->insertWidget(stageLayout->indexOf(status),voiceBar);
     if(!settings)previewToggle->setChecked(true);
+    meter->setVisible(mode!=3&&meter->property("expanded").toBool());
     hint->setVisible(mode==0);
     section=settings?settingsNav->currentIndex():mode==0?3:0;
     if(settings){
@@ -86,7 +89,7 @@ void Window::changeMode(int next){
     refreshStudio();
 }
 void Window::refreshStudio(){
-    if(!workspace||draft.id.empty()||mode==4)return;
+    if(!workspace||draft.id.empty()||mode==4||!isVisible())return;
     auto *left=panel(browser),*right=panel(inspector);
     auto *grid=panel(gallery);
     dragLayer=-1;preview->unsetCursor();
@@ -165,8 +168,19 @@ void Window::showParts(QVBoxLayout *left,QVBoxLayout *right){
         bool single=std::any_of(items.begin(),items.end(),[&](auto i){auto &l=draft.layers[i];return !l.group.empty()&&l.exclusive;});
         auto *header=row(left);label(header,entry.first,14);header->addStretch();
         label(header,single?T("Один вариант","Choose one"):T("Несколько","Multiple"));
+        auto *fold=new QPushButton;fold->setFixedWidth(32);fold->setCheckable(true);header->addWidget(fold);
+        auto *block=new QWidget;left->addWidget(block);auto *contents=new QVBoxLayout(block);
+        contents->setContentsMargins(0,0,0,0);contents->setSpacing(5);
+        auto file=store.root()+"/editor.ini";
+        auto key="groupFold/"+str(draft.id)+"/"+str(draft.layers[items.front()].id);
+        auto collapse=[block,fold](bool closed){
+            block->setVisible(!closed);fold->setText(closed?"⌄":"⊟");
+            fold->setToolTip(closed?T("Развернуть","Expand"):T("Свернуть","Collapse"));
+        };
+        fold->setChecked(QSettings(file,QSettings::IniFormat).value(key,false).toBool());collapse(fold->isChecked());
+        connect(fold,&QPushButton::toggled,block,[collapse,file,key](bool closed){collapse(closed);QSettings(file,QSettings::IniFormat).setValue(key,closed);});
         for(auto i:items){
-            auto &v=draft.layers[i];auto *line=row(left);
+            auto &v=draft.layers[i];auto *line=row(contents);
             bool manual=v.trigger==LayerTrigger::Manual;
             auto choose=[this,i,single]{
                 auto ids=currentLook();auto &v=draft.layers[i];
@@ -208,6 +222,10 @@ void Window::showParts(QVBoxLayout *left,QVBoxLayout *right){
     auto *group=row(right);
     auto *name=new QLineEdit(str(l.group));name->setPlaceholderText(T("Название группы","Group name"));name->setMaxLength(80);group->addWidget(name);
     auto *single=new QCheckBox(T("Один вариант","Exclusive"));single->setChecked(l.exclusive);group->addWidget(single);
+    connect(name,&QLineEdit::textChanged,name,[this,single,n](const QString &text){
+        auto key=text.trimmed().toStdString();
+        for(auto &other:draft.layers)if(other.id!=draft.layers[n].id&&other.group==key){single->setChecked(other.exclusive);break;}
+    });
     auto apply=[this,n,name,single]{
         auto &l=draft.layers[n];auto key=name->text().trimmed().toStdString();
         l.group=key;l.exclusive=!key.empty()&&single->isChecked();
@@ -232,7 +250,7 @@ void Window::showParts(QVBoxLayout *left,QVBoxLayout *right){
     label(right,T("Положение на холсте","Placement"),14);
     auto *scope=new QComboBox;scope->addItem(T("Общее положение","Default position"));
     scope->addItem(T("На метке ","At marker ")+QString::number(level().db)+" dB");
-    localPose=localPose||l.poses.count(level().db);
+    localPose=l.poses.count(level().db)!=0;
     scope->setCurrentIndex(localPose);scope->setEnabled(!l.locked);right->addWidget(scope);
     connect(scope,&QComboBox::activated,scope,[this,n](int i){
         localPose=i!=0;auto &l=draft.layers[n];
@@ -328,7 +346,7 @@ void Window::showGallery(QVBoxLayout *grid,QVBoxLayout *right){
     }
     label(right,T("Примерка","Try on"),17);
     label(right,T("Выберите миниатюру, чтобы открыть набор в редакторе. Показаны начальные кадры при выбранной эмоции и громкости.","Choose a thumbnail to open it in the editor. Previews use first frames at the selected expression and volume."));
-    if(sets.empty())label(right,T("Создайте группы с режимом «Один вариант» на вкладке частей.","Create exclusive groups on the parts tab."));
+    if(sets.empty())label(right,T("На вкладке частей добавьте группы и включите Один вариант.","Create exclusive groups on the parts tab."));
     for(auto &s:sets)label(right,str(draft.layers[s.front()].group)+"  ·  "+QString::number(qulonglong(s.size())),14);
     label(right,T("Дополнительные части","Optional parts"),14);
     for(auto &v:draft.layers)if(v.trigger==LayerTrigger::Manual){
@@ -388,8 +406,8 @@ void Window::showActions(QVBoxLayout *right){
     auto voice=resolveProfile(draft,id);
     int count=0;
     for(auto &v:voice.levels)for(size_t i=0;i<v.idle.size();++i){
-        auto &event=v.idle[i];if(!event.button)continue;
-        auto caption=event.name.empty()?T("Анимация ","Animation ")+QString::number(qulonglong(i+1)):str(event.name);
+        auto &event=v.idle[i];if(!event.button||event.name.empty())continue;
+        auto caption=str(event.name);
         action(right,"▷  "+caption+"   ·   "+QString::number(v.db)+" dB",[this,id,i,db=v.db,name=event.name]{
             engine.triggerIdle(draft.id,id,db,i,name);
         });++count;
@@ -397,9 +415,11 @@ void Window::showActions(QVBoxLayout *right){
     for(auto &v:draft.layers)for(size_t j=0;j<v.events.size();++j){
         auto &e=v.events[j];if(!v.allows(level().db))continue;
         auto title=str(v.name)+" · "+(e.name.empty()?QString::number(qulonglong(j+1)):str(e.name));
-        action(right,"▷  "+title,[this,id=v.id,j]{engine.playEvent(draft.id,id,j);});++count;
+        action(right,"▷  "+title,[this,id=v.id,j]{
+            if(!engine.playEvent(draft.id,id,j))QMessageBox::information(this,"PNG-Mizer",T("Включите часть или разрешите показ события на скрытом слое.","Enable the part or allow the event to reveal a hidden layer."));
+        });++count;
     }
-    if(!count)label(right,T("Добавьте анимацию на метку громкости или на отдельную часть.","Add a reaction to a voice marker or part."));
+    if(!count)label(right,T("Назовите анимацию на метке громкости или добавьте событие части.","Name an animation on a voice marker or add a part event."));
     action(right,T("Настроить анимации →","Edit animations →"),[this]{workspace->setCurrentIndex(4);settingsNav->setCurrentIndex(1);});
 }
 void Window::showChannels(QVBoxLayout *left){

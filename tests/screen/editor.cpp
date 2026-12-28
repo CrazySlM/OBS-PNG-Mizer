@@ -9,10 +9,13 @@
 #include <QPainter>
 #include <QTimer>
 #include <QDir>
+#include <QFile>
 #include <QTabBar>
 #include <QImageReader>
 #include <QDebug>
 #include <QSlider>
+#include <QKeyEvent>
+#include <QMessageBox>
 namespace mizer {
 // Only OBS services are replaced. Widgets, model storage and rendering of the window are production code.
 Hotkeys::Hotkeys(Engine &e):engine(e){}
@@ -28,7 +31,7 @@ void Engine::holdSubmodel(const std::string&,const std::string&,bool){}
 std::set<std::string> Engine::outfit(){return {};}
 void Engine::wear(const std::string&,const std::set<std::string>& ids){layerPlayer.wear(current.model,ids);}
 void Engine::toggleLayer(const std::string&,const std::string&){}
-void Engine::playEvent(const std::string&,const std::string&,size_t){}
+bool Engine::playEvent(const std::string&,const std::string &id,size_t j){return layerPlayer.playEvent(current.model,id,j);}
 void Engine::triggerIdle(const std::string&,const std::string&,int,size_t,const std::string&){}
 std::string Engine::activeEmotion(){return {};}
 std::set<std::string> Engine::activeLayers(){return {};}
@@ -178,6 +181,39 @@ int main(int argc,char **argv){
             b->click();break;
         }
         if(!tried){app.exit(23);return;}
+        tabs->setCurrentIndex(0);QApplication::processEvents();
+        auto *browser=window.findChild<QScrollArea*>("partBrowser");
+        auto *inspector=window.findChild<QScrollArea*>("inspector");
+        auto *save=window.findChild<QPushButton*>("saveDraft");
+        if(!browser||!inspector||!save){app.exit(31);return;}
+        auto *item=browser->widget()->findChild<QPushButton*>("part_piece6");
+        if(!item){app.exit(32);return;}item->click();
+        auto *more=inspector->widget()->findChild<QPushButton*>("editSelected");
+        if(!more){app.exit(33);return;}more->click();QApplication::processEvents();
+        bool opened=false;
+        for(auto *b:window.findChildren<QPushButton*>("foldToggle"))
+            if(b->isVisible()&&b->isChecked()&&b->property("itemKey").toString().endsWith("/piece6"))opened=true;
+        if(!opened||tabs->currentIndex()!=4||nav->currentIndex()!=2){app.exit(34);return;}
+        tabs->setCurrentIndex(0);QApplication::processEvents();
+        PreviewWidget *canvas=nullptr;
+        for(auto *w:window.findChildren<QWidget*>())if(auto *view=dynamic_cast<PreviewWidget*>(w))canvas=view;
+        if(!canvas){app.exit(35);return;}
+        QKeyEvent right(QEvent::KeyPress,Qt::Key_Right,Qt::NoModifier);
+        QApplication::sendEvent(canvas,&right);save->click();
+        if(engine.preview().layers.back().x!=1){app.exit(36);return;}
+        int current=library->currentRow();library->setCurrentRow(1-current);library->setCurrentRow(current);
+        if(engine.preview().layers.back().x!=1){app.exit(37);return;}
+        auto saved=store.loadAll();auto active=store.active();
+        auto found=std::find_if(saved.begin(),saved.end(),[&](auto &m){return m.id==active;});
+        if(found==saved.end()||found->layers.back().x!=1||found->looks.size()!=1||found->submodels.size()!=1){app.exit(38);return;}
+        auto file=store.imagePath(*found,found->layers.back().image);
+        if(!QFile::rename(file,file+".bak")){app.exit(39);return;}
+        bool warned=false;
+        QTimer::singleShot(0,&window,[&]{
+            if(auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){warned=true;box->reject();}
+        });
+        save->click();
+        if(!warned||!QFile::rename(file+".bak",file)||engine.preview().layers.size()!=3){app.exit(40);return;}
         auto fixture=store.loadAll().front();
         auto &arm=fixture.layers.front();arm.x=120;
         bool checked=false;

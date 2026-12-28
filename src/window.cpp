@@ -281,6 +281,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     undoButton->setShortcut(QKeySequence::Undo);redoButton->setShortcut(QKeySequence::Redo);
     saveButton=button(T("Сохранить","Save"),top,[this]{commitDraft();});
     saveButton->setProperty("primary",true);
+    saveButton->setObjectName("saveDraft");
     auto *saveKey=new QShortcut(QKeySequence::Save,this);
     connect(saveKey,&QShortcut::activated,this,[this]{commitDraft();});
     workspace=new ScrollSafe<QTabBar>;workspace->setObjectName("workspace");root->addWidget(workspace);
@@ -332,7 +333,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     auto *stripBody=new QWidget;strip=new QHBoxLayout(stripBody);strip->setContentsMargins(0,0,0,0);
     stripScroll->setWidget(stripBody);stripRow->addWidget(new QLabel(T("Громкость","Volume")));stripRow->addWidget(stripScroll,1);
     button("+",stripRow,[this]{addLevel(int(meter->db));});
-    auto *expand=button(T("Шкала ▾","Scale ▾"),stripRow,[this]{meter->setVisible(meter->isHidden());});
+    auto *expand=button(T("Шкала ▾","Scale ▾"),stripRow,[this]{meter->setVisible(meter->isHidden());meter->setProperty("expanded",!meter->isHidden());});
     connect(expand,&QPushButton::clicked,this,[this,expand]{expand->setText(meter->isHidden()?T("Шкала ▾","Scale ▾"):T("Шкала ▴","Scale ▴"));});
     expand->setObjectName("toggleScale");
     meter=new MeterWidget;root->addWidget(meter);meter->hide();
@@ -378,7 +379,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
         if(model().layers[size_t(dragLayer)].locked)return;
         if(finished){
             if(!draggingPart)return;
-            auto index=dragLayer;draggingPart=false;markDirty();refreshLayers();dragLayer=index;if(mode==0)refreshStudio();
+            auto index=dragLayer;draggingPart=false;markDirty();if(mode==0)refreshStudio();else {refreshLayers();dragLayer=index;}
             preview->setCursor(Qt::SizeAllCursor);return;
         }
         if(!draggingPart)preview->previous=preview->data;
@@ -407,7 +408,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     auto *nav=settingsNav=new ScrollSafe<QTabBar>;nav->setObjectName("navigation");root->insertWidget(root->indexOf(panes),nav);
     for(const QString &label:QStringList{T("Громкость","Volume"),T("Анимации","Animations"),T("Аксессуары","Accessories"),T("Части модели","Model parts"),T("Общее","General"),T("Ресурсы","Resources")})nav->addTab(label);
     connect(nav,&QTabBar::currentChanged,this,[this](int i){
-        if(i<0)return;section=i;dragLayer=-1;
+        if(i<0)return;section=i;dragLayer=-1;preview->solo.clear();preview->unsetCursor();
         const int page[]={0,0,2,2,1,3};
         pages->setCurrentIndex(page[i]);
         if(i==2||i==3)refreshLayers();
@@ -532,7 +533,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
     connect(&reconnectTimer,&QTimer::timeout,this,[this]{refreshOutputs();});reconnectTimer.start();
 }
 Window::~Window(){for(auto &t:outputs.snapshot())t.player->monitoring=false;QSettings(store.root()+"/editor.ini",QSettings::IniFormat).setValue("layout22/"+QString::number(mode),panes->saveState());uiTimer.stop();reconnectTimer.stop();engine.previewOpen=false;}
-void Window::showEvent(QShowEvent*e){QWidget::showEvent(e);updateActivity();}
+void Window::showEvent(QShowEvent*e){QWidget::showEvent(e);refreshStudio();updateActivity();}
 void Window::hideEvent(QHideEvent*e){engine.monitoring=false;for(auto &t:outputs.snapshot())t.player->monitoring=false;QWidget::hideEvent(e);uiTimer.stop();engine.previewOpen=false;engine.reconnectAudio();}
 void Window::closeEvent(QCloseEvent *e){
     if(resolveDirty())QWidget::closeEvent(e);else e->ignore();
@@ -556,7 +557,7 @@ void Window::refreshModels(){
         if(!shown.levels.front().image.empty())item->setIcon(QIcon(store.imagePath(shown,shown.levels.front().image)));
         item->setHidden(!item->text().contains(search->text(),Qt::CaseInsensitive));
     }
-    modelTitle->setText(qs(savedModel().name));modelTitle->setToolTip(modelTitle->text());
+    modelTitle->setText(qs(draft.id.empty()?savedModel().name:draft.name));modelTitle->setToolTip(modelTitle->text());
     library->setCurrentRow(index);
     std::lock_guard guard(outputs.lock);
     outputs.library=std::move(names);
@@ -677,7 +678,7 @@ void Window::restoreEdit(bool redo){
     modelMode->setCurrentIndex(draft.variationMode);modelMs->setValue(draft.variationMs);
     modelMs->setEnabled(draft.variationMode!=1);
     refreshCanvas();refreshEditBox();refreshMarks();refreshEditor();refreshLayers();refreshEmotions();markDirty();
-    engine.clearEmotion();if(sub())engine.triggerEmotion(draft.id,sub()->id);
+    engine.clearEmotion();if(sub())engine.triggerEmotion(draft.id,sub()->id);refreshStudio();
 }
 void Window::dragEnterEvent(QDragEnterEvent *e){
     if((mode!=0&&mode!=4)||(section!=2&&section!=3))return;
@@ -1667,7 +1668,7 @@ void Window::updatePreview(){
     meter->db=next.frame.db;meter->level=newLevel;if(meter->isVisible()&&meterChanged)meter->update();
     const auto &p=preview->data;
     const double memory=engine.textureBytes.load()/1e6;
-    const auto text=QString(T("%1 дБ · %2×%3 · %4 PNG / %5 MiB%6","%1 dB · %2×%3 · %4 PNG / %5 MiB%6")).arg(meter->db,0,'f',1).arg(p.width).arg(p.height)
+    const auto text=QString(T("%1 дБ · %2×%3 · %4 PNG / %5 MB%6","%1 dB · %2×%3 · %4 PNG / %5 MB%6")).arg(meter->db,0,'f',1).arg(p.width).arg(p.height)
         .arg(qulonglong(p.textures)).arg(memory,0,'f',1).arg(p.loading?T("\nЗагрузка модели…","\nLoading model…"):QString());
     if(status->text()!=text)status->setText(text);
 }
