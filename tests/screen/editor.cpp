@@ -28,13 +28,13 @@ void Engine::reconnectAudio(){}
 void Engine::clearEmotion(){}
 void Engine::triggerEmotion(const std::string&,const std::string&){}
 void Engine::holdSubmodel(const std::string&,const std::string&,bool){}
-std::set<std::string> Engine::outfit(){return {};}
+std::set<std::string> Engine::outfit(){return layerPlayer.outfit(current.model);}
 void Engine::wear(const std::string&,const std::set<std::string>& ids){layerPlayer.wear(current.model,ids);}
 void Engine::toggleLayer(const std::string&,const std::string&){}
 bool Engine::playEvent(const std::string&,const std::string &id,size_t j){return layerPlayer.playEvent(current.model,id,j);}
 void Engine::triggerIdle(const std::string&,const std::string&,int,size_t,const std::string&){}
 std::string Engine::activeEmotion(){return {};}
-std::set<std::string> Engine::activeLayers(){return {};}
+std::set<std::string> Engine::activeLayers(){std::set<std::string> ids;for(auto &v:layerPlayer.visible())ids.insert(current.model.layers[v.index].id);return ids;}
 Engine::Preview Engine::preview(const std::string&){
     Preview p;p.frame.db=testDb.load();p.textures=imageFiles(current.model).size();
     for(size_t i=0;i<current.model.levels.size();++i)if(p.frame.db>=current.model.levels[i].db)p.frame.level=i;
@@ -180,7 +180,7 @@ int main(int argc,char **argv){
             });
             b->click();break;
         }
-        if(!tried){app.exit(23);return;}
+        if(!tried||engine.preview().layers.size()!=3){app.exit(23);return;}
         tabs->setCurrentIndex(0);QApplication::processEvents();
         auto *browser=window.findChild<QScrollArea*>("partBrowser");
         auto *inspector=window.findChild<QScrollArea*>("inspector");
@@ -200,7 +200,7 @@ int main(int argc,char **argv){
         if(!canvas){app.exit(35);return;}
         QKeyEvent right(QEvent::KeyPress,Qt::Key_Right,Qt::NoModifier);
         QApplication::sendEvent(canvas,&right);save->click();
-        if(engine.preview().layers.back().x!=1){app.exit(36);return;}
+        if(engine.preview().layers.size()!=3||engine.preview().layers.back().x!=1){for(auto &v:engine.preview().layers)qDebug()<<QString::fromStdString(v.id)<<v.x;app.exit(36);return;}
         int current=library->currentRow();library->setCurrentRow(1-current);library->setCurrentRow(current);
         if(engine.preview().layers.back().x!=1){app.exit(37);return;}
         auto saved=store.loadAll();auto active=store.active();
