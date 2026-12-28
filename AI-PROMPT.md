@@ -1,4 +1,4 @@
-# OBS-PNG-Mizer | AI model builder | 2.2.0 | MIZERPK1 | schema 12
+# OBS-PNG-Mizer | AI model builder | 2.3.0 | MIZERPK1 | schema 12
 
 Скопируй весь документ вместе с ТЗ и референсами. Рабочий язык ответа выбирай по пользователю.
 
@@ -425,4 +425,5 @@ print(f"Verified: {out}, {len(assets)} PNG files, {out.stat().st_size} bytes")
 Горячие клавиши назначаются в настройках самого OBS.
 
 ---
+
 

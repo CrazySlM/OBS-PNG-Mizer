@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 cmake_minimum_required(VERSION 3.28)
-project(obs-png-mizer VERSION 2.2.0 LANGUAGES CXX)
+project(obs-png-mizer VERSION 2.3.0 LANGUAGES CXX)
 add_compile_definitions(MIZER_VERSION="${PROJECT_VERSION}")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -64,3 +64,4 @@ if(MIZER_EDITOR_CAPTURE)
   target_include_directories(editor-capture PRIVATE tests/screen)
   target_link_libraries(editor-capture PRIVATE mizer-state Qt6::Widgets Qt6::Network)
 endif()
+

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../../src/window.hpp"
+#include "../../src/outputs.hpp"
 #include <QApplication>
 #include <QDialog>
 #include <QEnterEvent>
@@ -16,31 +17,59 @@
 #include <QSlider>
 #include <QKeyEvent>
 #include <QMessageBox>
+#include <QCoreApplication>
+#include <QDoubleSpinBox>
+#include <QFontMetrics>
+#include <QScreen>
+#include <QScrollBar>
+#include <QTabWidget>
 namespace mizer {
 // Only OBS services are replaced. Widgets, model storage and rendering of the window are production code.
 Hotkeys::Hotkeys(Engine &e):engine(e){}
 Hotkeys::~Hotkeys()=default;
 void Hotkeys::sync(const std::vector<Model>&){}
+namespace {
+struct PreviewActions {
+    Engine *idleEngine=nullptr,*eventEngine=nullptr;
+    bool idleForced=false;
+    int idleDb=0;
+    std::string idleName,eventId;
+    size_t eventIndex=0;
+} actions;
+}
 Engine::Engine()=default;
 Engine::~Engine()=default;
-void Engine::setModel(Model m,QString dir){layerPlayer.bind(current.model,m);current={m,dir,1};}
+void Engine::setModel(Model m,QString dir){
+    layerPlayer.bind(current.model,m);current={m,dir,1};selection.validate(current.model);
+}
 void Engine::reconnectAudio(){}
-void Engine::clearEmotion(){}
-void Engine::triggerEmotion(const std::string&,const std::string&){}
-void Engine::holdSubmodel(const std::string&,const std::string&,bool){}
+void Engine::clearEmotion(){selection.clear();}
+void Engine::triggerEmotion(const std::string&modelId,const std::string&id){if(modelId==current.model.id)selection.toggle(id);}
+void Engine::holdSubmodel(const std::string&modelId,const std::string&id,bool pressed){if(modelId==current.model.id)selection.hold(id,pressed);}
 std::set<std::string> Engine::outfit(){return layerPlayer.outfit(current.model);}
-void Engine::wear(const std::string&,const std::set<std::string>& ids){layerPlayer.wear(current.model,ids);}
-void Engine::toggleLayer(const std::string&,const std::string&){}
-bool Engine::playEvent(const std::string&,const std::string &id,size_t j){return layerPlayer.playEvent(current.model,id,j);}
-void Engine::triggerIdle(const std::string&,const std::string&,int,size_t,const std::string&){}
-std::string Engine::activeEmotion(){return {};}
+void Engine::wear(const std::string&modelId,const std::set<std::string>& ids){if(modelId==current.model.id)layerPlayer.wear(current.model,ids);}
+void Engine::toggleLayer(const std::string&modelId,const std::string&id){if(modelId==current.model.id)layerPlayer.toggle(current.model,id);}
+bool Engine::playEvent(const std::string&modelId,const std::string &id,size_t j){
+    if(modelId!=current.model.id)return false;
+    actions.eventEngine=this;actions.eventId=id;actions.eventIndex=j;
+    return layerPlayer.playEvent(current.model,id,j);
+}
+void Engine::triggerIdle(const std::string&modelId,const std::string&emotionId,int db,size_t,const std::string&name,bool previewTest){
+    if(modelId!=current.model.id||emotionId!=selection.active())return;
+    actions.idleEngine=this;actions.idleDb=db;actions.idleName=name;actions.idleForced=previewTest;
+}
+void Engine::resetPreviewTests(){selection.clear();layerPlayer.bind(Model{},current.model);}
+std::string Engine::activeEmotion(){return selection.active();}
 std::set<std::string> Engine::activeLayers(){std::set<std::string> ids;for(auto &v:layerPlayer.visible())ids.insert(current.model.layers[v.index].id);return ids;}
-Engine::Preview Engine::preview(const std::string&){
+Engine::Preview Engine::preview(const std::string& solo){
     Preview p;p.frame.db=testDb.load();p.textures=imageFiles(current.model).size();
-    for(size_t i=0;i<current.model.levels.size();++i)if(p.frame.db>=current.model.levels[i].db)p.frame.level=i;
-    p.image.load(current.dir+"/"+QString::fromStdString(current.model.levels[p.frame.level].image));
+    auto active=resolveProfile(current.model,selection.active());p.frame.emotionId=selection.active();
+    for(size_t i=0;i<active.levels.size();++i)if(p.frame.db>=active.levels[i].db)p.frame.level=i;
+    p.image.load(current.dir+"/"+QString::fromStdString(active.levels[p.frame.level].image));
+    layerPlayer.updateContext(current.model,selection.active(),active.levels[p.frame.level].db);
     for(auto &v:layerPlayer.visible()){
         auto pose=layerPlayer.world(current.model,v);auto &l=current.model.layers[v.index];
+        if(!solo.empty()&&solo!=l.id)continue;
         p.layers.push_back({QImage(current.dir+"/"+QString::fromStdString(v.image)),pose.x,pose.y,pose.scale,pose.angle,l.behind,true,true,true,l.id});
     }
     return p;
@@ -85,93 +114,309 @@ int main(int argc,char **argv){
             if(k==6)brush.drawEllipse(318,425,40,40);
             brush.end();auto path=temp.filePath("item.png");if(!sprite.save(path))return 25;
             l.image=store.importPng(m,path);if(k==0){l.animation={{l.image,.12},{l.image,.12}};l.animation[1].offset.x=8;}
+            if(k==6){LayerIdle event;event.image=l.image;event.name="Проверка значка";event.enabled=false;event.reveal=true;l.events.push_back(event);}
             m.layers.push_back(l);
         }
+        Idle idle;idle.name="Проверка моргания";idle.image=m.levels[0].image;idle.enabled=false;idle.button=false;m.levels[2].idle.push_back(idle);
         Submodel em;em.id="happy";em.name="Радость";syncMarkers(m,em);m.submodels.push_back(em);
         m.looks["Demo"]={"piece0","piece3","piece6"};
         if(!store.save(m))return 4;
         if(n==1)store.saveActive(m.id);
     }
+    // A mock OBS source catches any preview action that accidentally reaches a live source.
+    auto baseline=store.loadAll();
+    auto fixtureIt=std::find_if(baseline.begin(),baseline.end(),[&](const auto &model){return model.id==store.active();});
+    if(fixtureIt==baseline.end())return 41;
+    const auto initial=*fixtureIt;
+    auto source=std::make_shared<Output>();source->uuid="qa-source";source->model=initial.id;source->name="QA OBS source";
+    source->player->setModel(initial,store.directory(initial)+"/Images");
+    {std::lock_guard guard(outputs.lock);outputs.sources.push_back(source);}
     Engine engine;Window window(engine,store,nullptr);window.resize(1460,850);window.show();
-    auto *toggle=window.findChild<QPushButton*>("toggleScale");if(!toggle)return 5;
-    if(!toggle->isHidden())toggle->click();
-    for(auto *b:window.findChildren<QPushButton*>())if(b->text()=="Речь"&&b->isVisible()){b->click();break;}
+    const auto flush=[](){QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);QApplication::processEvents();};
+    flush();
+    auto *slider=window.findChild<QSlider*>("simulation");if(!slider)return 5;
+    slider->setValue(-30);
     std::unique_ptr<QWidget> dock(window.createEmotionDock());dock->show();
     QTimer::singleShot(550,&window,[&]{
-        if(engine.testDb.load()!=-30||engine.preview().image.isNull()){app.exit(6);return;}
-        int lookCount=0;
-        for(auto *b:dock->findChildren<QPushButton*>())if(b->text().endsWith("Demo"))++lookCount;
-        if(lookCount!=1){app.exit(22);return;}
-        dock->hide();
-        auto *tabs=window.findChild<QTabBar*>("workspace");
-        auto *lib=window.findChild<QPushButton*>("libraryToggle");
-        if(!tabs||tabs->count()!=5||!lib){app.exit(26);return;}
-        lib->click();lib->click();toggle->click();QApplication::processEvents();
-        auto image=window.grab().toImage();
-        if(image.width()<1200||!image.save("editor-2.2.png")){app.exit(7);return;}
-        for(int i=1;i<=3;i++){tabs->setCurrentIndex(i);QApplication::processEvents();}
-        auto *gallery=window.findChild<QScrollArea*>("gallery");
-        if(!gallery||gallery->widget()->findChildren<QPushButton*>("combination").size()!=9){app.exit(27);return;}
-        if(!window.grab().save("combinations-2.2.png")){app.exit(28);return;}
-        gallery->widget()->findChildren<QPushButton*>("combination").at(4)->click();
-        if(tabs->currentIndex()!=0||engine.preview().layers.front().id!="piece1"){app.exit(29);return;}
-        for(auto *b:window.findChildren<QPushButton*>())if(b->text()=="Отменить"){b->click();break;}
-        if(engine.preview().layers.front().id!="piece0"){app.exit(30);return;}
-        tabs->setCurrentIndex(4);
-        auto *slider=window.findChild<QSlider*>("simulation");
-        auto *library=window.findChild<QListWidget*>();
-        if(!slider||slider->value()!=-30||!library||library->count()!=2){app.exit(8);return;}
-        for(int row=0;row<library->count();++row){
-            const auto name=library->item(row)->text();
-            if(name!="Модель 01"&&name!="Модель 02"){app.exit(9);return;}
-        }
-        auto *nav=window.findChild<QTabBar*>("navigation",Qt::FindDirectChildrenOnly);
-        if(!nav||nav->count()!=6){app.exit(10);return;}
-        for(int i=5;i>=0;--i){nav->setCurrentIndex(i);if(engine.testDb.load()!=-30){app.exit(11);return;}}
-        auto *manage=window.findChild<QPushButton*>("manageEmotions");
-        auto *strip=window.findChild<QTabBar*>("emotionStrip");
-        if(!manage||!strip||strip->count()!=2){app.exit(16);return;}
-        manage->click();strip->setCurrentIndex(1);
-        if(!manage->isChecked()||engine.testDb.load()!=-30){app.exit(17);return;}
-        strip->setCurrentIndex(0);manage->click();
-        nav->setCurrentIndex(3);
-        auto foldButton=[&]()->QPushButton*{
-            QApplication::processEvents();
-            for(auto *b:window.findChildren<QPushButton*>("foldToggle"))if(b->isVisible())return b;
+        auto check=[&](bool ok,int code,const char *message){if(!ok){qCritical()<<"editor-capture"<<code<<message;app.exit(code);}return ok;};
+        auto visibleButton=[&](const QString &text,QWidget *root=nullptr)->QPushButton*{
+            auto *parent=root?root:&window;
+            for(auto *b:parent->findChildren<QPushButton*>())if(b->isVisible()&&b->text()==text)return b;
             return nullptr;
         };
-        auto *fold=foldButton();if(!fold||fold->isChecked()){app.exit(14);return;}
-        fold->click();nav->setCurrentIndex(2);nav->setCurrentIndex(3);
-        fold=foldButton();if(!fold||!fold->isChecked()){app.exit(15);return;}
-        nav->setCurrentIndex(0);
+        auto visibleNamed=[&](const QString &id,QWidget *root=nullptr)->QPushButton*{
+            auto *parent=root?root:&window;
+            for(auto *b:parent->findChildren<QPushButton*>(id))if(b->isVisible())return b;
+            return nullptr;
+        };
+        auto visibleCount=[&](const QString &name){int n=0;for(auto *b:window.findChildren<QPushButton*>(name))if(b->isVisible())++n;return n;};
+        auto *tabs=window.findChild<QTabBar*>("workspace");
+        auto *lib=window.findChild<QPushButton*>("libraryToggle");
+        auto *save=window.findChild<QPushButton*>("saveDraft");
+        auto *nav=window.findChild<QTabBar*>("navigation");
+        auto *manage=window.findChild<QPushButton*>("manageEmotions");
+        auto *strip=window.findChild<QTabBar*>("emotionStrip");
+        auto *gallery=window.findChild<QScrollArea*>("gallery");
+        auto *inspector=window.findChild<QScrollArea*>("inspector");
+        auto *library=window.findChild<QListWidget*>();
+        if(!check(tabs&&tabs->count()==3&&lib&&save&&nav&&manage&&strip&&gallery&&inspector&&library,26,"workspace widgets"))return;
+        if(!check(tabs->currentIndex()==0&&strip->count()==2&&strip->tabText(0)=="★ Основная модель"&&!manage->isVisible(),16,"single expression strip on test page"))return;
+        if(!check(engine.testDb.load()==-30&&!engine.preview().image.isNull(),6,"simulation slider"))return;
+        int lookCount=0;
+        for(auto *b:dock->findChildren<QPushButton*>())if(b->text().endsWith("Demo"))++lookCount;
+        if(!check(lookCount==1,22,"dock outfit unchanged"))return;
+        dock->hide();
+        lib->click();lib->click();flush();
+        auto openQuick=[&](const QString &id){
+            if(auto *b=visibleNamed("testFold_"+id,inspector)){
+                if(!b->isChecked())b->click();return b->isChecked();
+            }
+            return false;
+        };
+        for(const auto &id:{QString("layers"),QString("animations"),QString("looks")}){
+            auto *b=visibleNamed("testFold_"+id,inspector);
+            if(!check(b&&!b->isChecked(),70,"quick groups should be collapsed by default"))return;
+        }
+        if(!check(openQuick("layers"),63,"expand quick layers"))return;
+        flush();
+        const int cleanCount=visibleCount("testLayer_piece6");
+        if(!check(cleanCount==1&&inspector->isVisible()&&!nav->isVisible(),31,"one test control per layer"))return;
+        for(auto *edit:inspector->findChildren<QLineEdit*>())if(!check(!edit->isVisible()||edit->isReadOnly(),42,"test page contains editable fields"))return;
+        for(auto *field:inspector->findChildren<QDoubleSpinBox*>())if(!check(!field->isVisible(),43,"test page contains placement controls"))return;
+        for(const auto &caption:{QString("Редактор кадров"),QString("Переместить на холсте"),QString("Групповая правка"),QString("Удалить слой")})
+            if(!check(!visibleButton(caption),44,"configuration action duplicated in preview"))return;
+        auto outputLook=source->player->outfit();
+        auto *layer=visibleNamed("testLayer_piece6",inspector);
+        if(!check(layer!=nullptr,32,"layer test control"))return;
+        layer->click();flush();
+        if(!check(!engine.activeLayers().count("piece6")&&source->player->outfit()==outputLook&&!save->text().contains('*'),45,"test visibility leaked to scene/draft"))return;
+        layer=visibleNamed("testLayer_piece6",inspector);if(!check(layer,46,"test control disappears"))return;
+        layer->click();flush();
+        if(!check(engine.activeLayers().count("piece6")&&source->player->outfit()==outputLook&&!save->text().contains('*'),47,"test visibility restore"))return;
+        // Switch an emotion via the shared strip, with no duplicate list or modification to the scene.
+        strip->setCurrentIndex(1);flush();
+        if(!check(engine.activeEmotion()=="happy"&&source->player->activeEmotion().empty()&&!save->text().contains('*'),48,"test emotion isolation"))return;
+        strip->setCurrentIndex(0);flush();
+        auto image=window.grab().toImage();
+        if(!check(image.width()>=1200&&image.save("editor-2.3.png"),7,"preview screenshot"))return;
+        if(!check(openQuick("looks"),64,"expand quick looks"))return;
+        flush();
+        auto *combinations=visibleNamed("testCombinations",inspector);
+        if(!check(combinations,49,"gallery action missing"))return;
+        const int actionsWidth=inspector->width();
+        combinations->click();flush();
+        if(!check(std::abs(inspector->width()-actionsWidth)<=40,76,"gallery changed quick-action panel width excessively"))return;
+        if(!check(gallery->isVisible()&&gallery->widget()&&gallery->widget()->findChildren<QPushButton*>("combination").size()==9,27,"combination gallery"))return;
+        if(!check(window.grab().save("combinations-2.3.png"),28,"combination screenshot"))return;
+        gallery->widget()->findChildren<QPushButton*>("combination").at(4)->click();flush();
+        if(!check(tabs->currentIndex()==0&&engine.activeLayers().count("piece1")&&source->player->outfit()==outputLook&&!save->text().contains('*'),29,"combination applied outside preview"))return;
+        // Leaving the gallery for settings must discard temporary tests and restore the normal canvas.
+        combinations=visibleNamed("testCombinations",inspector);
+        if(!check(combinations,77,"gallery action missing after selection"))return;
+        combinations->click();flush();
+        tabs->setCurrentIndex(1);flush();
+        if(!check(!gallery->isVisible()&&!inspector->isVisible()&&engine.outfit()==outputLook&&nav->isVisible()&&!save->text().contains('*'),78,"settings retained gallery or preview overrides"))return;
+        tabs->setCurrentIndex(0);flush();
+        if(!check(!gallery->isVisible()&&inspector->isVisible()&&strip->isVisible(),79,"return to normal preview failed"))return;
+        // A preview-only saved look restores the initial configuration, without making it a draft change.
+        QPushButton *look=nullptr;
+        for(auto *b:inspector->findChildren<QPushButton*>())if(b->isVisible()&&b->text().contains("Demo")){look=b;break;}
+        if(!check(look,50,"preview look missing"))return;
+        look->click();flush();
+        if(!check(engine.activeLayers().count("piece0")&&engine.activeLayers().count("piece6")&&source->player->outfit()==outputLook&&!save->text().contains('*'),30,"look test isolation"))return;
+        // Automatic-only IDLE and the layer event must both be testable without touching OBS.
+        if(!check(openQuick("animations"),65,"expand quick animations"))return;
+        flush();
+        auto *idle=visibleNamed("testIdle_-30_0",inspector);if(!check(idle,51,"automatic-only idle not testable"))return;
+        idle->click();flush();
+        if(!check(actions.idleEngine==&engine&&actions.idleForced&&actions.idleDb==-30&&actions.idleName=="Проверка моргания"&&!save->text().contains('*'),52,"idle test did not use isolated player"))return;
+        auto *event=visibleNamed("testEvent_piece6_0",inspector);if(!check(event,53,"layer event not testable"))return;
+        event->click();flush();
+        if(!check(actions.eventEngine==&engine&&actions.eventId=="piece6"&&actions.eventIndex==0&&!save->text().contains('*'),54,"layer event not isolated"))return;
+        auto *reset=visibleNamed("testReset",inspector);if(!check(reset,68,"reset test missing"))return;
+        reset->click();flush();
+        if(!check(engine.testDb.load()==-60&&engine.outfit()==outputLook&&source->player->outfit()==outputLook&&!save->text().contains('*'),69,"reset must restore preview only"))return;
+        slider->setValue(-30);flush();
+        const auto savedInitial=store.loadAll();
+        const auto savedModel=std::find_if(savedInitial.begin(),savedInitial.end(),[&](const auto &m){return m.id==initial.id;});
+        if(!check(savedModel!=savedInitial.end()&&store.equivalent(initial,*savedModel),55,"preview wrote model storage"))return;
+        tabs->setCurrentIndex(1);flush();
+        if(!check(nav->isVisible()&&nav->count()==5&&manage->isVisible()&&!inspector->isVisible(),10,"model settings separation"))return;
+        if(!check(library->count()==2,8,"model library"))return;
+        for(int row=0;row<library->count();++row){
+            const auto name=library->item(row)->text();
+            if(!check(name=="Модель 01"||name=="Модель 02",9,"unexpected library row"))return;
+        }
+        // Selecting settings sections does not affect the test volume.
+        for(int i=4;i>=0;--i){nav->setCurrentIndex(i);flush();if(!check(engine.testDb.load()==-30,11,"settings navigation changed simulated volume"))return;}
+        manage->click();strip->setCurrentIndex(1);flush();
+        if(!check(manage->isChecked()&&engine.testDb.load()==-30,17,"emotion management state"))return;
+        strip->setCurrentIndex(0);manage->click();flush();
+        nav->setCurrentIndex(3);flush();
+        auto foldButton=[&](const QString &key)->QPushButton*{
+            for(auto *b:window.findChildren<QPushButton*>("foldToggle"))if(b->isVisible()&&b->property("itemKey").toString().endsWith(key))return b;
+            return nullptr;
+        };
+        auto *fold=foldButton("/layer/piece0");
+        if(!check(fold&&!fold->isChecked(),14,"new model part should be collapsed"))return;
+        fold->click();nav->setCurrentIndex(2);nav->setCurrentIndex(3);flush();
+        fold=foldButton("/layer/piece0");
+        if(!check(fold&&fold->isChecked(),15,"part expansion state not persisted"))return;
+        nav->setCurrentIndex(2);flush();
+        fold=foldButton("/layer/piece6");
+        if(!check(fold&&!fold->isChecked(),56,"accessory initially collapsed"))return;
+        fold->click();flush();
+        if(!check(!visibleNamed("layerLoopFrames")&&!visibleButton("Редактор кадров события")&&!visibleButton("Редактор кадров"),57,"frame editor visible at object root"))return;
+        if(!check(!visibleButton("Переместить на холсте"),71,"placement action visible at object root"))return;
+        for(auto *field:window.findChildren<QDoubleSpinBox*>())if(!check(!field->isVisible(),72,"placement fields visible at object root"))return;
+        for(const auto &section:{QString("layerPlacement"),QString("layerActivation"),QString("layerGroup"),QString("layerMarkers"),QString("layerAnimation")}){
+            auto *nested=foldButton("/"+section+"/piece6");
+            if(!check(nested&&!nested->isChecked(),73,"object sections must be independently folded initially"))return;
+        }
+        // Parent layer media is edited only inside its animation subtree.
+        auto *animationFold=foldButton("/layerAnimation/piece6");
+        if(!check(animationFold&&!animationFold->isChecked(),58,"missing collapsed layer animation subtree"))return;
+        animationFold->click();flush();
+        if(!check(visibleNamed("layerLoopFrames")&&!visibleButton("Редактор кадров события"),59,"loop editor should be reachable; event frames remain folded"))return;
+        auto *eventFold=foldButton("/event/piece6/0");if(!check(eventFold&&!eventFold->isChecked(),66,"nested event collapsed"))return;
+        eventFold->click();flush();
+        if(!check(visibleButton("Редактор кадров события"),67,"event editor unreachable"))return;
+        eventFold->click();animationFold->click();flush();
+        for(auto *b:window.findChildren<QPushButton*>("foldToggle"))
+            if(b->isVisible()&&!b->isChecked()&&!check(b->height()<=b->sizeHint().height()*2&&b->parentWidget()->height()<=b->parentWidget()->sizeHint().height()*2,75,"collapsed section inflated vertically"))return;
+        if(!check(animationFold->mapTo(&window,QPoint()).y()+animationFold->height()<window.height(),80,"collapsed animation title hidden below viewport"))return;
+        if(!check(window.grab().save("settings-2.3.png"),60,"settings screenshot"))return;
+        auto *placementFold=foldButton("/layerPlacement/piece6");
+        if(!check(placementFold&&!placementFold->isChecked(),74,"placement subtree not folded"))return;
+        placementFold->click();flush();
+        auto *move=visibleButton("Переместить на холсте");
+        if(!check(move,61,"placement control missing from settings"))return;
+        move->click();flush();
+        PreviewWidget *canvas=nullptr;
+        for(auto *w:window.findChildren<QWidget*>())if(auto *view=dynamic_cast<PreviewWidget*>(w))canvas=view;
+        if(!check(canvas,35,"canvas missing"))return;
+        QKeyEvent right(QEvent::KeyPress,Qt::Key_Right,Qt::NoModifier);
+        QApplication::sendEvent(canvas,&right);flush();
+        if(!check(save->text().contains('*'),62,"canvas edit did not set draft dirty"))return;
+        save->click();flush();
+        auto moved=[&]{for(const auto &v:engine.preview().layers)if(v.id=="piece6")return v.x==1;return false;};
+        if(!check(moved(),36,"common layer placement not saved"))return;
+        int current=library->currentRow();library->setCurrentRow(1-current);library->setCurrentRow(current);flush();
+        if(!check(moved(),37,"placement lost after model reload"))return;
+        auto saved=store.loadAll();auto active=store.active();
+        auto found=std::find_if(saved.begin(),saved.end(),[&](auto &m){return m.id==active;});
+        if(!check(found!=saved.end()&&found->layers.back().x==1&&found->looks.size()==1&&found->submodels.size()==1,38,"saved model structure changed"))return;
+        // Existing missing-file save guard and marker ordering must survive the UI refactor.
+        auto file=store.imagePath(*found,found->layers.back().image);
+        if(!check(QFile::rename(file,file+".bak"),39,"fixture rename"))return;
+        bool warned=false;
+        QTimer::singleShot(0,&window,[&]{if(auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){warned=true;box->reject();}});
+        save->click();
+        if(!check(warned&&QFile::rename(file+".bak",file)&&engine.preview().layers.size()==3,40,"missing media warning"))return;
+        nav->setCurrentIndex(0);flush();
         MeterWidget *meter=nullptr;for(auto *w:window.findChildren<QWidget*>())if(auto *m=dynamic_cast<MeterWidget*>(w))meter=m;
-        if(!meter){app.exit(12);return;}
+        if(!check(meter,12,"meter missing"))return;
         meter->moveMark(2,-20);
         const auto updated=engine.preview();
-        if(updated.frame.db!=-20||updated.frame.level!=3){app.exit(13);return;}
-        meter->moveMark(3,-30);
-        auto verifyTips=[](Window &w){
-            QStringList labels;
-            for(auto *b:w.findChildren<QPushButton*>())labels<<b->text();
-            if(!labels.contains(T("Импорт модели","Import model"))||!labels.contains(T("Экспорт модели","Export model"))
-                ||!labels.contains(T("Проверить обновления","Check for updates")))return false;
-            auto tips=w.findChildren<QLabel*>("instantHelp");
-            if(tips.size()<12)return false;
-            for(auto *tip:tips){
-                QEnterEvent enter(QPointF(2,2),QPointF(2,2),QPointF(20,20));
-                QApplication::sendEvent(tip,&enter);
-                auto *popup=tip->findChild<QLabel*>("helpPopup");
-                if(!popup||popup->text().trimmed().isEmpty()||popup->height()<popup->fontMetrics().height()+18)return false;
-                QEvent leave(QEvent::Leave);QApplication::sendEvent(tip,&leave);
+        if(!check(updated.frame.db==-20&&updated.frame.level==3,13,"moving a marker"))return;
+        meter->moveMark(3,-30);flush();
+        // Visit actual UI sections in both languages, then exercise every current help control.
+        auto verifyTips=[&](Window &w){
+            auto *work=w.findChild<QTabBar*>("workspace");auto *navigation=w.findChild<QTabBar*>("navigation");
+            auto *expressions=w.findChild<QTabBar*>("emotionStrip");auto *plugin=w.findChild<QTabBar*>("pluginNavigation");
+            if(!work||!navigation||!expressions||!plugin||plugin->count()!=2||expressions->tabText(0)!=T("★ Основная модель","★ Base model"))return false;
+            std::set<QString> descriptions;bool import=false,exported=false,updates=false;
+            auto inspect=[&]{
+                flush();
+                for(auto *scroll:w.findChildren<QScrollArea*>()){
+                    if(scroll->isVisible()&&scroll->horizontalScrollBar()->maximum()>0){
+                        qWarning()<<"Horizontal scroll required at"<<w.size()<<"workspace"<<work->currentIndex()
+                                  <<"settings"<<navigation->currentIndex()<<"overflow"<<scroll->horizontalScrollBar()->maximum();
+                        return false;
+                    }
+                }
+                for(auto *b:w.findChildren<QPushButton*>()){
+                    import|=b->text()==T("Импорт модели","Import model");exported|=b->text()==T("Экспорт модели","Export model");
+                    updates|=b->text()==T("Проверить обновления","Check for updates");
+                }
+                for(auto *tip:w.findChildren<QLabel*>("instantHelp")){
+                    if(!tip->isVisible())continue;
+                    const QString desc=tip->accessibleDescription();if(desc.trimmed().isEmpty())return false;
+                    QEnterEvent enter(QPointF(2,2),QPointF(2,2),QPointF(20,20));
+                    QApplication::sendEvent(tip,&enter);
+                    auto *popup=tip->findChild<QLabel*>("helpPopup");
+                    if(!popup||!popup->isVisible()||popup->text()!=desc||popup->height()<popup->fontMetrics().height()+18)return false;
+                    auto bounds=popup->fontMetrics().boundingRect(QRect(0,0,popup->width()-28,10000),Qt::TextWordWrap|Qt::AlignLeft,popup->text());
+                    if(popup->height()<bounds.height()+18)return false;
+                    QEvent leave(QEvent::Leave);QApplication::sendEvent(tip,&leave);
+                    if(popup->isVisible())return false;
+                    descriptions.insert(desc);
+                }
+                return true;
+            };
+            auto openFold=[&](const QString &key){
+                for(auto *b:w.findChildren<QPushButton*>("foldToggle"))if(b->isVisible()&&b->property("itemKey").toString().endsWith(key)){
+                    if(!b->isChecked())b->click();flush();return b;
+                }
+                return static_cast<QPushButton*>(nullptr);
+            };
+            work->setCurrentIndex(0);flush();
+            if(!inspect())return false;
+            work->setCurrentIndex(1);flush();
+            auto *management=w.findChild<QPushButton*>("manageEmotions");
+            if(!management||!management->isVisible())return false;
+            if(!management->isChecked())management->click();flush();
+            if(!inspect())return false;
+            management->click();flush();
+            for(int i=0;i<navigation->count();++i){
+                navigation->setCurrentIndex(i);flush();
+                if(!inspect())return false;
+                if(i==0){
+                    auto *variant=static_cast<QPushButton*>(nullptr);
+                    for(auto *b:w.findChildren<QPushButton*>("foldToggle"))if(b->isVisible()&&b->property("itemKey").toString().contains("/variants/")){variant=b;break;}
+                    if(variant&&!variant->isChecked())variant->click();
+                    if(!inspect())return false;
+                    // IDLE settings are on a deeper tab, which must also expose its help.
+                    bool visitedIdle=false;
+                    for(auto *subtabs:w.findChildren<QTabWidget*>())if(subtabs->isVisible()&&subtabs->count()==3&&subtabs->tabText(1)==T("IDLE и реакции","Idle and reactions")){
+                        subtabs->setCurrentIndex(1);visitedIdle=true;flush();break;
+                    }
+                    if(!visitedIdle||!inspect())return false;
+                }
+                if(i==2||i==3){
+                    const QString id=i==2?"piece6":"piece0";
+                    auto *layerCard=openFold("/layer/"+id);if(!layerCard||!inspect())return false;
+                    for(const auto &section:{QString("layerPlacement"),QString("layerActivation"),QString("layerGroup"),QString("layerMarkers"),QString("layerAnimation")}){
+                        auto *nested=openFold("/"+section+"/"+id);
+                        if(!nested||!inspect())return false;
+                        if(section=="layerAnimation"&&i==2){
+                            auto *event=openFold("/event/piece6/0");
+                            if(!event||!inspect())return false;
+                            event->click();
+                        }
+                        nested->click();flush();
+                    }
+                    if(qEnvironmentVariableIsSet("MIZER_QA_NARROW")&&i==2)
+                        w.grab().save(englishUi?"narrow-en-settings.png":"narrow-ru-settings.png");
+                    layerCard->click();
+                }
             }
+            work->setCurrentIndex(2);plugin->setCurrentIndex(0);if(!inspect())return false;
+            if(expressions->isVisible()||navigation->isVisible()||!plugin->isVisible())return false;
+            plugin->setCurrentIndex(1);flush();
+            if(!inspect()||!import||!exported||!updates||descriptions.size()<12)return false;
+            plugin->setCurrentIndex(0);
             return true;
         };
-        if(!verifyTips(window)){app.exit(18);return;}
+        window.resize(1280,720);flush();
+        if(!check(verifyTips(window),18,"Russian help/section navigation at 1280x720"))return;
         englishUi=true;
-        {Engine second;Window english(second,store,nullptr);if(!verifyTips(english)){app.exit(19);return;}}
+        {Engine second;Window english(second,store,nullptr);english.resize(1280,720);english.show();flush();
+            if(!check(verifyTips(english),19,"English help/section navigation")){englishUi=false;return;}}
         englishUi=false;
+        tabs->setCurrentIndex(1);nav->setCurrentIndex(4);flush();
         bool tried=false;
-        for(auto *b:window.findChildren<QPushButton*>())if(b->text()=="Образы"){
+        for(auto *b:window.findChildren<QPushButton*>())if(b->isVisible()&&b->text()=="Образы"){
             QTimer::singleShot(0,&window,[&]{
                 if(auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget())){
                     for(auto *next:dialog->findChildren<QPushButton*>())if(next->text()=="Далее"){next->click();tried=true;}
@@ -180,40 +425,7 @@ int main(int argc,char **argv){
             });
             b->click();break;
         }
-        if(!tried||engine.preview().layers.size()!=3){app.exit(23);return;}
-        tabs->setCurrentIndex(0);QApplication::processEvents();
-        auto *browser=window.findChild<QScrollArea*>("partBrowser");
-        auto *inspector=window.findChild<QScrollArea*>("inspector");
-        auto *save=window.findChild<QPushButton*>("saveDraft");
-        if(!browser||!inspector||!save){app.exit(31);return;}
-        auto *item=browser->widget()->findChild<QPushButton*>("part_piece6");
-        if(!item){app.exit(32);return;}item->click();
-        auto *more=inspector->widget()->findChild<QPushButton*>("editSelected");
-        if(!more){app.exit(33);return;}more->click();QApplication::processEvents();
-        bool opened=false;
-        for(auto *b:window.findChildren<QPushButton*>("foldToggle"))
-            if(b->isVisible()&&b->isChecked()&&b->property("itemKey").toString().endsWith("/piece6"))opened=true;
-        if(!opened||tabs->currentIndex()!=4||nav->currentIndex()!=2){app.exit(34);return;}
-        tabs->setCurrentIndex(0);QApplication::processEvents();
-        PreviewWidget *canvas=nullptr;
-        for(auto *w:window.findChildren<QWidget*>())if(auto *view=dynamic_cast<PreviewWidget*>(w))canvas=view;
-        if(!canvas){app.exit(35);return;}
-        QKeyEvent right(QEvent::KeyPress,Qt::Key_Right,Qt::NoModifier);
-        QApplication::sendEvent(canvas,&right);save->click();
-        if(engine.preview().layers.size()!=3||engine.preview().layers.back().x!=1){for(auto &v:engine.preview().layers)qDebug()<<QString::fromStdString(v.id)<<v.x;app.exit(36);return;}
-        int current=library->currentRow();library->setCurrentRow(1-current);library->setCurrentRow(current);
-        if(engine.preview().layers.back().x!=1){app.exit(37);return;}
-        auto saved=store.loadAll();auto active=store.active();
-        auto found=std::find_if(saved.begin(),saved.end(),[&](auto &m){return m.id==active;});
-        if(found==saved.end()||found->layers.back().x!=1||found->looks.size()!=1||found->submodels.size()!=1){app.exit(38);return;}
-        auto file=store.imagePath(*found,found->layers.back().image);
-        if(!QFile::rename(file,file+".bak")){app.exit(39);return;}
-        bool warned=false;
-        QTimer::singleShot(0,&window,[&]{
-            if(auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){warned=true;box->reject();}
-        });
-        save->click();
-        if(!warned||!QFile::rename(file+".bak",file)||engine.preview().layers.size()!=3){app.exit(40);return;}
+        if(!check(tried&&engine.preview().layers.size()==3,23,"editable looks reachable exclusively through settings"))return;
         auto fixture=store.loadAll().front();
         auto &arm=fixture.layers.front();arm.x=120;
         bool checked=false;
@@ -230,7 +442,8 @@ int main(int argc,char **argv){
             dialog->reject();
         });
         editAnimation(&window,store,fixture,arm.animation,arm.image,false,&arm,-30);
-        app.exit(checked?0:21);
+        if(!check(checked,21,"frame editor solo toggle"))return;
+        app.exit(0);
     });
     return app.exec();
 }

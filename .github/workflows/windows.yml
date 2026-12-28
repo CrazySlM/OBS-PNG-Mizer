@@ -62,13 +62,14 @@ jobs:
           sudo apt-get install -y qt6-base-dev qt6-qpa-plugins fonts-dejavu-core
           cmake -S . -B capture -DMIZER_BUILD_PLUGIN=OFF -DMIZER_EDITOR_CAPTURE=ON
           cmake --build capture --target editor-capture --parallel 2
-          QT_QPA_PLATFORM=offscreen timeout 30 capture/editor-capture
+          QT_QPA_PLATFORM=offscreen timeout 90 capture/editor-capture
       - uses: actions/upload-artifact@v4
         with:
           name: editor-capture
           path: |
-            editor-2.2.png
-            combinations-2.2.png
+            editor-2.3.png
+            combinations-2.3.png
+            settings-2.3.png
           if-no-files-found: error
   windows:
     needs: [core-tests, compatibility-targets]
@@ -145,13 +146,13 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item docs/INSTALL.md package/INSTALL.md
           Copy-Item docs/INSTALL.en.md package/INSTALL.en.md
-          Compress-Archive -Path package/* -DestinationPath OBS-PNG-Mizer-v2.2.0-obs-${{ matrix.obs }}-windows-x64.zip
+          Compress-Archive -Path package/* -DestinationPath OBS-PNG-Mizer-v2.3.0-obs-${{ matrix.obs }}-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: OBS-PNG-Mizer-v2.2.0-obs-${{ matrix.obs }}-windows-x64
-          path: OBS-PNG-Mizer-v2.2.0-obs-${{ matrix.obs }}-windows-x64.zip
+          name: OBS-PNG-Mizer-v2.3.0-obs-${{ matrix.obs }}-windows-x64
+          path: OBS-PNG-Mizer-v2.3.0-obs-${{ matrix.obs }}-windows-x64.zip
           if-no-files-found: error
-  publish-v220:
+  publish-v230:
     # Публикация стабильного релиза только из main после успешной сборки.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: windows
@@ -164,7 +165,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: OBS-PNG-Mizer-v2.2.0-obs-33.0.3-windows-x64
+          name: OBS-PNG-Mizer-v2.3.0-obs-33.0.3-windows-x64
           path: dist
       - uses: actions/download-artifact@v4
         with:
@@ -176,7 +177,7 @@ jobs:
         run: |
           python - <<'PY'
           import struct, zipfile
-          with zipfile.ZipFile("dist/OBS-PNG-Mizer-v2.2.0-obs-33.0.3-windows-x64.zip") as package:
+          with zipfile.ZipFile("dist/OBS-PNG-Mizer-v2.3.0-obs-33.0.3-windows-x64.zip") as package:
               assert package.testzip() is None
               dll = package.read("obs-plugins/64bit/obs-png-mizer.dll")
               offset = struct.unpack_from("<I", dll, 60)[0]
@@ -184,15 +185,15 @@ jobs:
               assert struct.unpack_from("<H", dll, offset+4)[0] == 0x8664
               assert "source.zip" in package.namelist()
           PY
-          if gh release view v2.2.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view v2.3.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; not overwriting published artifacts."
           else
-            gh release create v2.2.0 dist/editor-2.2.png dist/combinations-2.2.png dist/OBS-PNG-Mizer-v2.2.0-obs-33.0.3-windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "OBS-PNG-Mizer v2.2.0" --notes-file docs/RELEASE-2.2.0.md
+            gh release create v2.3.0 dist/editor-2.3.png dist/combinations-2.3.png dist/settings-2.3.png dist/OBS-PNG-Mizer-v2.3.0-obs-33.0.3-windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "OBS-PNG-Mizer v2.3.0" --notes-file docs/RELEASE-2.3.0.md
           fi
-          gh release view v2.2.0 --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,tagName,assets
+          gh release view v2.3.0 --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,tagName,assets
 
   verify-update:
-    needs: publish-v220
+    needs: publish-v230
     runs-on: windows-2025
     timeout-minutes: 8
     steps:
@@ -212,8 +213,9 @@ jobs:
           $qt = Get-ChildItem obs-sdk-source/.deps -Filter Qt6Config.cmake -Recurse | Select-Object -First 1
           $env:PATH = "$($qt.Directory.Parent.Parent.Parent.FullName)/bin;$env:PATH"
           for ($i=0; $i -lt 5; $i++) {
-            & ./mizer-update-live.exe 2.1.1 v2.2.0
+            & ./mizer-update-live.exe 2.2.0 v2.3.0
             if ($LASTEXITCODE -eq 0) { exit 0 }
             Start-Sleep -Seconds 15
           }
           exit 1
+

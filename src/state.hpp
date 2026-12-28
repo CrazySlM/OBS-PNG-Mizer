@@ -191,7 +191,7 @@ public:
     explicit State(unsigned seed = std::random_device{}()) : rng(seed) {}
     void reset(const VoiceProfile &m);
     Frame step(const VoiceProfile &m, double db, double dt);
-    bool triggerIdle(const VoiceProfile &m,size_t level,size_t index);
+    bool triggerIdle(const VoiceProfile &m,size_t level,size_t index,bool previewTest=false);
     void setVariationMode(int mode){variationMode=mode;}
     void setVariationMs(int ms){variationSeconds=std::clamp(ms,minVariationMs,maxVariationMs)/1000.;}
 private:
@@ -219,4 +219,5 @@ private:
     double idleLeft = 0, lowerFor = 0, filtered = -60, clock = 0;
 };
 }
+
 

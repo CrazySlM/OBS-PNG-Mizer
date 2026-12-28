@@ -164,6 +164,13 @@ int main(){
     assert(r.step(mix,-10,.11).image=="f2");
     assert(r.step(mix,-10,.11).image=="f3");
     assert(r.step(mix,-10,.11).image=="talk");
+    // Preview may exercise automatic/unnamed IDLE without changing live manual eligibility.
+    assert(!r.triggerIdle(mix,0,0));
+    assert(r.triggerIdle(mix,0,0,true));assert(r.step(mix,-10,0).image=="group");
+    ml.idle[2].button=false;
+    assert(!r.triggerIdle(mix,0,2));
+    assert(r.triggerIdle(mix,0,2,true));assert(r.step(mix,-10,0).image=="f1");
+    ml.idle[2].button=true;
     mix.levels[1].animation={{"talk1",.1},{"talk2",.1}};mix.effects.breathAngle=2;
     r.reset(mix);assert(r.step(mix,-10,.03).image=="talk1");
     assert(r.step(mix,-10,.11).image=="talk2");
@@ -287,4 +294,5 @@ int main(){
     }
     std::cout<<"state tests passed\n";
 }
+
 

@@ -83,28 +83,28 @@ private:
     void restoreEdit(bool redo);
     void batchLayers();
     void looks();
-    QTabBar *workspace=nullptr,*settingsNav=nullptr;
-    QScrollArea *browser=nullptr,*inspector=nullptr,*gallery=nullptr;
+    QTabBar *workspace=nullptr,*settingsNav=nullptr,*pluginNav=nullptr;
+    QScrollArea *inspector=nullptr,*gallery=nullptr;
     QPushButton *libraryToggle=nullptr;
     QLabel *modelTitle=nullptr,*hint=nullptr;
-    QWidget *libraryPane=nullptr,*stage=nullptr,*emotionBar=nullptr,*voiceBar=nullptr;
+    QWidget *libraryPane=nullptr,*stage=nullptr,*emotionBar=nullptr,*voiceBar=nullptr,*markerSettings=nullptr,*simulationBar=nullptr;
+    QPushButton *addEmotionButton=nullptr,*manageEmotions=nullptr;
+    std::map<std::string,QPushButton*> testLayerButtons;
     QVBoxLayout *mainLayout=nullptr,*stageLayout=nullptr;
     QCache<QString,QImage> artwork{96};
-    std::string picked;
     size_t sheet=0;
-    int mode=4;
-    bool localPose=false;
+    int mode=0,dragDb=-60;
+    bool localPose=false,galleryOpen=false;
     void changeMode(int);
     void refreshStudio();
-    void showParts(QVBoxLayout*,QVBoxLayout*);
     void showActions(QVBoxLayout*);
-    void showChannels(QVBoxLayout*);
-    void showLooks(QVBoxLayout*);
-    void showGallery(QVBoxLayout*,QVBoxLayout*);
-    void editPart(size_t);
+    void showGallery(QVBoxLayout*);
+    void setGallery(bool);
+    void selectSettings(int);
+    void syncTestButtons();
     void anchorDialog(size_t);
-    void wearDraft(const std::set<std::string>&);
-    std::set<std::string> currentLook()const;
+    void tryLook(const std::set<std::string>&);
+    std::set<std::string> currentLook();
     QImage sprite(const std::string&);
     QPixmap portrait(const std::set<std::string>&,int);
     bool draggingPart=false;
@@ -195,4 +195,5 @@ private:
     void updatePreview();
 };
 }
+
 

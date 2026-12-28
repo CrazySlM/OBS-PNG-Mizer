@@ -1,15 +1,15 @@
 # Installing OBS-PNG-Mizer for Windows x64
 
 1. Close OBS Studio.
-2. Download OBS-PNG-Mizer-v2.2.0-obs-33.0.3-windows-x64.zip from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases). If using the Actions artifact instead, extract the inner ZIP first. Extract the release ZIP.
+2. Download OBS-PNG-Mizer-v2.3.0-obs-33.0.3-windows-x64.zip from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases). If using the Actions artifact instead, extract the inner ZIP first. Extract the release ZIP.
 3. Copy its obs-plugins and data folders into the OBS installation root (usually C:\Program Files\obs-studio). Merge the folders; administrator permission may be required.
 4. Start OBS 33.0.3, add an OBS-PNG-Mizer source, then open Tools → OBS-PNG-Mizer.
-5. Choose an OBS audio source, add a base PNG for silence, create thresholds and assign a PNG to each. Add idle images and configure timers. Open Volume to enable effects.
-6. In General → Source size, set width and height independently (16–4096 px). Alternatively select Size from silent PNG, then Apply size. Images are fit without stretching, aligned bottom-center, with transparent padding. Wait for texture loading. Existing models default to 512×512. Review the scene transform when changing dimensions.
-7. Select English, Russian or Auto (OBS) in the Language selector and restart OBS to apply the selection. Native OBS/system dialogs may follow the host language.
-8. Add emotions under Emotions; click Edit to change their voice PNGs and inheritance. Assign separate toggle and hold keys via OBS Settings → Hotkeys, search for PNG-Mizer.
+5. Choose the model and audio input in OBS source properties. In Model settings → Voice levels, add base PNGs and thresholds. Use Idle and reactions within each level for timers. Configure breathing and shake in Effects and voice.
+6. In Model settings → General → Source size, set width and height independently (16–4096 px). Alternatively select Size from silent PNG. Images are fit without stretching, aligned bottom-center, with transparent padding. Wait for texture loading. Existing models default to 512×512. Review the scene transform when changing dimensions.
+7. Select English, Russian or Auto (OBS) under Plugin settings → General and restart OBS to apply the selection. Native OBS/system dialogs may follow the host language.
+8. Use the + button next to Base model in Model settings to create an emotion. Choose it in the same strip to edit voice PNGs and inheritance. Assign separate toggle and hold keys via OBS Settings → Hotkeys, search for PNG-Mizer.
 
-The FAQ tab and hover question marks explain the controls. Visual model edits require Save; audio tuning applies live and is persisted on Save.
+The FAQ in Plugin settings → General and hover question marks explain the controls. Model changes appear live and Save persists them. Preview quick actions affect only the editor; live controls remain in the OBS dock.
 
 ## Update / uninstall
 
@@ -44,3 +44,4 @@ Set the global default audio source in Model. Create/import a model; confirm the
 - Add multiple PNG variants to a marker and check entry and timer changes without consecutive repeats, including 40, 1000 and 5000 ms intervals, idle interruption, marker changes and emotion inheritance.
 - Test layers driven by emotion and/or marker range: toggle, hold, leaving the condition and package round-trip.
 - Use the DLL built for your OBS SDK. Other Actions artifacts are compatibility builds, not proof of loaded OBS runtime behavior. Test off-stream.
+

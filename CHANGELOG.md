@@ -1,5 +1,9 @@
 # Changelog / История изменений
 
+## 2.3.0
+
+[Каскадные настройки модели и предпросмотр для тестов / Unified model settings and isolated preview](docs/RELEASE-2.3.0.md)
+
 ## 2.2.0
 
 [Визуальный редактор, каналы анимации и сетка сочетаний](docs/RELEASE-2.2.0.md)
@@ -82,3 +86,4 @@ The model stores its own mode and interval. By default the PNG changes on every 
 
 ## 0.5.0
 - Initial native PNGTuber source, audio markers, idle timers, model storage, basic motion and GPU texture preload. / Первый нативный источник, голосовые метки, IDLE, модели, движение и загрузка текстур в GPU.
+
