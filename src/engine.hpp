@@ -27,6 +27,7 @@ public:
     void toggleLayer(const std::string &modelId,const std::string &id);
     void holdLayer(const std::string &modelId,const std::string &id,bool pressed);
     std::set<std::string> activeLayers();
+    bool playEvent(const std::string&,const std::string&,size_t);
     void triggerIdle(const std::string &modelId,const std::string &emotionId,int db,size_t index,const std::string &name);
     void reconnectAudio(); // GUI thread
     void tick(float seconds);

@@ -2,6 +2,8 @@
 #pragma once
 namespace mizer {
 inline const char *faqHtml=R"FAQ(
+<h2>Редактор 2.2</h2>
+<p>Кнопка <b>Модели</b> показывает библиотеку. В разделе <b>Части модели</b> выберите миниатюру слева, затем настройте положение справа. В разделе <b>Сочетания</b> выберите готовый набор. Сохраните его во вкладке <b>Быстрые действия</b>. Для детальных настроек используйте <b>Все настройки части</b> или вкладку <b>Настройки</b>.</p>
 <h2>Части модели</h2>
 <p>Добавьте отдельные PNG, выберите родителя и задайте ось от нижнего центра холста. Скопируйте кадр и измените X, Y, масштаб или поворот. Поза меняется на границе кадра. Для синхронного движения задайте одинаковую длину циклов. Чтобы наследовать движение скрытого родителя, включите соответствующую настройку части.</p>
 <p>При потере PNG отмените сохранение для ручного восстановления.</p>
@@ -48,6 +50,8 @@ inline const char *faqHtml=R"FAQ(
 <hr><p><b>OBS-PNG-Mizer</b> · Идея и проект: CrazySlM. Реализация и документация совместно с ChatGPT (OpenAI). GPL-2.0-or-later.</p>
 )FAQ";
 inline const char *faqHtmlEn=R"FAQ(
+<h2>Editor 2.2</h2>
+<p>Open the library with <b>Models</b>. Select a part on the left and adjust placement on the right. Browse <b>Combinations</b> and save a look in <b>Quick actions</b>. Open <b>All part settings</b> or <b>Settings</b> for advanced controls.</p>
 <h2>Model parts</h2>
 <p>Add PNG parts, choose a parent and set the pivot relative to the bottom centre. Duplicate frames and edit offset, rotation and scale. The pose changes at frame boundaries. Enable Follow hidden parent to inherit motion when the parent is hidden. If a PNG is missing, cancel saving to restore it manually.</p>
 <h2>First run</h2>

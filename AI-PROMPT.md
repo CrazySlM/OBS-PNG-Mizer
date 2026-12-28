@@ -1,4 +1,4 @@
-# OBS-PNG-Mizer | AI model builder | 2.1.1 | MIZERPK1 | schema 12
+# OBS-PNG-Mizer | AI model builder | 2.2.0 | MIZERPK1 | schema 12
 
 Скопируй весь документ вместе с ТЗ и референсами. Рабочий язык ответа выбирай по пользователю.
 
