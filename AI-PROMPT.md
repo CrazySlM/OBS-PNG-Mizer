@@ -1,4 +1,4 @@
-# OBS-PNG-Mizer | AI model builder | Context Shift (unreleased) | MIZERPK1 | schema 13
+# OBS-PNG-Mizer | AI model builder | 2.4.0 Context Shift | MIZERPK1 | schema 13
 
 Скопируй весь документ вместе с ТЗ и референсами. Рабочий язык ответа выбирай по пользователю.
 

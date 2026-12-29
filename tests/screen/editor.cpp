@@ -199,7 +199,7 @@ int main(int argc,char **argv){
         if(!check(engine.activeEmotion()=="happy"&&source->player->activeEmotion().empty()&&!save->text().contains('*'),48,"test emotion isolation"))return;
         strip->setCurrentIndex(0);flush();
         auto image=window.grab().toImage();
-        if(!check(image.width()>=1200&&image.save("editor-2.3.png"),7,"preview screenshot"))return;
+        if(!check(image.width()>=1200&&image.save("editor-2.4.png"),7,"preview screenshot"))return;
         if(!check(openQuick("looks"),64,"expand quick looks"))return;
         flush();
         auto *combinations=visibleNamed("testCombinations",inspector);
@@ -208,7 +208,7 @@ int main(int argc,char **argv){
         combinations->click();flush();
         if(!check(std::abs(inspector->width()-actionsWidth)<=40,76,"gallery changed quick-action panel width excessively"))return;
         if(!check(gallery->isVisible()&&gallery->widget()&&gallery->widget()->findChildren<QPushButton*>("combination").size()==9,27,"combination gallery"))return;
-        if(!check(window.grab().save("combinations-2.3.png"),28,"combination screenshot"))return;
+        if(!check(window.grab().save("combinations-2.4.png"),28,"combination screenshot"))return;
         gallery->widget()->findChildren<QPushButton*>("combination").at(4)->click();flush();
         if(!check(tabs->currentIndex()==0&&engine.activeLayers().count("piece1")&&source->player->outfit()==outputLook&&!save->text().contains('*'),29,"combination applied outside preview"))return;
         // Leaving the gallery for settings must discard temporary tests and restore the normal canvas.
@@ -286,7 +286,7 @@ int main(int argc,char **argv){
         for(auto *b:window.findChildren<QPushButton*>("foldToggle"))
             if(b->isVisible()&&!b->isChecked()&&!check(b->height()<=b->sizeHint().height()*2&&b->parentWidget()->height()<=b->parentWidget()->sizeHint().height()*2,75,"collapsed section inflated vertically"))return;
         if(!check(animationFold->mapTo(&window,QPoint()).y()+animationFold->height()<window.height(),80,"collapsed animation title hidden below viewport"))return;
-        if(!check(window.grab().save("settings-2.3.png"),60,"settings screenshot"))return;
+        if(!check(window.grab().save("settings-2.4.png"),60,"settings screenshot"))return;
         auto *allLevels=window.findChild<QPushButton*>("allLayerMarks");
         if(!check(allLevels&&allLevels->isVisible(),81,"all-level scope missing"))return;
         allLevels->click();flush();
@@ -400,9 +400,32 @@ int main(int argc,char **argv){
                         }
                         nested->click();flush();
                     }
-                    if(qEnvironmentVariableIsSet("MIZER_QA_NARROW")&&i==2)
-                        w.grab().save(englishUi?"narrow-en-settings.png":"narrow-ru-settings.png");
-                    layerCard->click();
+                    layerCard->click();flush();
+                    if(i==2){
+                        // Capture the actual state + all-level placement inspector at
+                        // both QA sizes. Reacquire widgets after changing the scope.
+                        expressions->setCurrentIndex(1);flush();
+                        auto *all=w.findChild<QPushButton*>("allLayerMarks");
+                        if(!all||!all->isVisible())return false;
+                        all->click();flush();
+                        if(!openFold("/layer/"+id)||!openFold("/layerMarkers/"+id)||!inspect())return false;
+                        QLabel *scope=nullptr;
+                        for(auto *label:w.findChildren<QLabel*>("objectEditScope"))
+                            if(label->isVisible()){scope=label;break;}
+                        if(!scope||!scope->text().contains(T("Все метки","All levels")))return false;
+                        for(auto *scroll:w.findChildren<QScrollArea*>())
+                            if(scroll->isVisible()&&scroll->isAncestorOf(scope)){
+                                scroll->ensureWidgetVisible(scope,0,8);
+                                if(scroll->widget())scroll->verticalScrollBar()->setValue(std::max(0,scope->mapTo(scroll->widget(),QPoint()).y()-12));
+                                break;
+                            }
+                        flush();
+                        const auto file=QString("qa-%1-%2x%3-context.png").arg(englishUi?"en":"ru").arg(w.width()).arg(w.height());
+                        if(!w.grab().save(file))return false;
+                        expressions->setCurrentIndex(0);flush();
+                        if(auto *card=openFold("/layer/"+id))card->click();
+                        flush();
+                    }
                 }
             }
             work->setCurrentIndex(2);plugin->setCurrentIndex(0);if(!inspect())return false;
@@ -412,11 +435,15 @@ int main(int argc,char **argv){
             plugin->setCurrentIndex(0);
             return true;
         };
+        window.resize(1460,850);flush();
+        if(!check(window.size()==QSize(1460,850)&&verifyTips(window),82,"Russian help/section navigation at 1460x850"))return;
         window.resize(1280,720);flush();
-        if(!check(verifyTips(window),18,"Russian help/section navigation at 1280x720"))return;
+        if(!check(window.size()==QSize(1280,720)&&verifyTips(window),18,"Russian help/section navigation at 1280x720"))return;
         englishUi=true;
-        {Engine second;Window english(second,store,nullptr);english.resize(1280,720);english.show();flush();
-            if(!check(verifyTips(english),19,"English help/section navigation")){englishUi=false;return;}}
+        {Engine second;Window english(second,store,nullptr);english.resize(1460,850);english.show();flush();
+            if(!check(english.size()==QSize(1460,850)&&verifyTips(english),83,"English help/section navigation at 1460x850")){englishUi=false;return;}
+            english.resize(1280,720);flush();
+            if(!check(english.size()==QSize(1280,720)&&verifyTips(english),19,"English help/section navigation at 1280x720")){englishUi=false;return;}}
         englishUi=false;
         tabs->setCurrentIndex(1);nav->setCurrentIndex(4);flush();
         bool tried=false;

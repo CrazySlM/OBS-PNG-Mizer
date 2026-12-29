@@ -1,8 +1,8 @@
 # Changelog / История изменений
 
-## Unreleased — Context Shift
+## 2.4.0 · Context Shift
 
-[Рабочий план и статус проверок / Draft scope and QA status](docs/CONTEXT-SHIFT.md)
+[Контекстное редактирование и выборочная загрузка текстур / Contextual editing and selective texture loading](docs/RELEASE-2.4.0.md)
 
 *Название: ChatGPT. Context Shift — настройки объектов меняются вместе с контекстом состояния и громкости, а Shift также означает массовый выбор. / Named by ChatGPT for state- and volume-aware editing and Shift selection.*
 

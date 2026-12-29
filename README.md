@@ -4,9 +4,13 @@
 
 A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. Models work offline. The GitHub release check at OBS startup is enabled by default. Disable it or opt into pre-releases under Plugin settings → General → Updates. Updates are installed manually.
 
-**Target for 2.3.0** is OBS Studio 33.0.3 on Windows 10/11 x64.
+**Target for 2.4.0** is OBS Studio 33.0.3 on Windows 10/11 x64.
 
 **Create an import-ready model with AI:** copy the [ready-to-use AI prompt](AI-PROMPT.md) into ChatGPT, Claude or another assistant along with your character reference.
+
+## 2.4.0 · Context Shift
+
+[Context Shift: contextual object editing and selective texture loading](docs/RELEASE-2.4.0.md) · MIZERPK1 schema 13
 
 ## 2.3.0
 
