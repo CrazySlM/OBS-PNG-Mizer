@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 namespace mizer {
+// Keep individual UTF-8 string literals below MSVC's 16380-byte limit.
 inline const char *faqHtml=R"FAQ(
 <h2>Редактор: Context Shift</h2>
 <p><b>Предпросмотр</b> позволяет временно проверить эмоции, громкость, слои, анимации и сочетания. Эти действия не меняют сохранённую модель и эфир. Сброс теста возвращает исходное состояние. Для изменения модели откройте <b>Настройки модели</b>. Основная модель и эмоции расположены в одной строке. <b>Настройки плагина</b> содержат язык, обновления, FAQ и ресурсы.</p>
@@ -25,7 +26,8 @@ inline const char *faqHtml=R"FAQ(
 <h2>Размер источника</h2>
 <p>В Настройки модели → Общее укажите ширину и высоту от 16 до 4096 пикселей (по умолчанию 512×512). Кнопка «Размер из PNG молчания» заполнит поля пропорциями исходной картинки; размер применяется сразу. PNG вписываются без растяжения, по центру снизу. При смене холста OBS может изменить размер источника в сцене; при необходимости поправьте трансформацию OBS.</p>
 <p>Оценка текстур: ширина × высота × 4 байта × количество уникальных PNG. Например, 1024×512 — 2 МиБ на PNG. Во время загрузки новой модели нужна дополнительная память.</p>
-<h2>Язык</h2>
+)FAQ"
+R"FAQ(<h2>Язык</h2>
 <p>В Настройки плагина → Общее выберите Auto (OBS), Русский или English. Перезапустите OBS, чтобы применить язык.</p>
 <h2>Дыхание и дрожание</h2>
 <p>В Настройках модели откройте Эффекты и голос. Включите нужный эффект. Режим «По громкости» усиливает движение при речи. Для новых моделей оба эффекта по умолчанию включены в режиме «По громкости». Раскачивание задаётся в градусах (0 отключает его). Режим «Постоянное» работает даже в тишине.</p>
@@ -73,7 +75,8 @@ inline const char *faqHtmlEn=R"FAQ(
 <h2>Source size</h2>
 <p>In Model settings → General, choose a width and height between 16 and 4096 pixels (default 512×512). <b>Size from silent PNG</b> fills the fields from the original image; the new size applies live. PNGs fit the canvas without stretching, aligned bottom-center. OBS may change the source size in your scene; adjust its transform if needed.</p>
 <p>Estimated texture memory: width × height × 4 bytes × unique PNG count. For example, 1024×512 requires 2 MiB per PNG. Extra RAM and VRAM are used while loading a model.</p>
-<h2>Language</h2>
+)FAQ"
+R"FAQ(<h2>Language</h2>
 <p>Choose Auto (OBS), Russian or English in Plugin settings → General. Restart OBS to apply the language.</p>
 <h2>Breathing and shake</h2>
 <p>Open Model settings → Effects and voice. Enable the desired effect. By volume increases motion during louder speech. New models default to both effects on in By volume mode. Sway is optional; 0 disables it. Always also works in silence.</p>
