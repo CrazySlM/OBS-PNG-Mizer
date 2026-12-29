@@ -82,7 +82,7 @@ QJsonObject encodeProfile(const VoiceProfile &m){
 }
 QJsonObject encode(const Model &m){
     auto result=encodeProfile(m);
-    result["schema"]=12;
+    result["schema"]=13;
     QJsonObject looks;
     for(auto &[name,ids]:m.looks){
         QJsonArray list;for(auto &key:ids)list.append(qs(key));looks[qs(name)]=list;
@@ -106,11 +106,23 @@ QJsonObject encode(const Model &m){
         for(const auto &e:l.events)events.append(QJsonObject{
             {"image",qs(e.image)},{"animation",encodeAnimation(e.animation)},{"enabled",e.enabled},
             {"min",e.minSeconds},{"max",e.maxSeconds},{"duration",e.duration},{"chance",e.chance},
-            {"reveal",e.reveal},{"keep",e.keep}});
+            {"reveal",e.reveal},{"keep",e.keep},{"name",qs(e.name)},{"automatic",e.automatic},{"button",e.button}});
+        QJsonObject contexts;
+        auto encodePose=[](const Pose &p){return QJsonObject{{"x",p.x},{"y",p.y},{"scale",p.scale},{"angle",p.angle}};};
+        for(const auto &[id,c]:l.contexts){
+            QJsonObject item,poseMap,visibleMap;
+            if(c.allPose)item["allPose"]=encodePose(*c.allPose);
+            if(c.allVisible.has_value())item["allVisible"]=*c.allVisible;
+            for(const auto &[db,p]:c.poses)poseMap[QString::number(db)]=encodePose(p);
+            for(const auto &[db,v]:c.visibility)visibleMap[QString::number(db)]=v;
+            if(!poseMap.isEmpty())item["poses"]=poseMap;
+            if(!visibleMap.isEmpty())item["visibility"]=visibleMap;
+            if(!item.isEmpty())contexts[qs(id)]=item;
+        }
         QJsonObject anchors;
         for(auto &[key,p]:l.anchors)anchors[qs(key)]=QJsonObject{{"x",p.x},{"y",p.y},{"angle",p.angle},{"scale",p.scale}};
         layers.append(QJsonObject{{"group",qs(l.group)},{"exclusive",l.exclusive},{"locked",l.locked},
-            {"followHidden",l.followHidden},{"anchors",anchors},{"part",l.part},{"parent",qs(l.parent)},{"pivotX",l.pivotX},{"pivotY",l.pivotY},{"restricted",l.restricted},{"markers",markers},{"poses",poses},{"events",events},
+            {"followHidden",l.followHidden},{"anchors",anchors},{"part",l.part},{"parent",qs(l.parent)},{"pivotX",l.pivotX},{"pivotY",l.pivotY},{"restricted",l.restricted},{"markers",markers},{"poses",poses},{"contexts",contexts},{"events",events},
             {"followShake",l.followShake},{"followBreath",l.followBreath},{"followSway",l.followSway},
             {"id",qs(l.id)},{"name",qs(l.name)},{"image",qs(l.image)},{"animation",encodeAnimation(l.animation)},{"x",l.x},{"y",l.y},{"scale",l.scale},{"angle",l.angle},{"behind",l.behind},{"enabled",l.enabled},{"trigger",int(l.trigger)},{"emotionId",qs(l.emotionId)},{"minDb",l.minDb},{"maxDb",l.maxDb}});
     }
@@ -235,10 +247,32 @@ Model decode(const QString &key,const QJsonObject &o){
                 e.image=e.animation.empty()?safeImage(a.value("image")):e.animation.front().image;
                 if(e.image.empty())continue;
                 e.enabled=a.value("enabled").toBool(true);e.reveal=a.value("reveal").toBool();
-                e.keep=a.value("keep").toBool(true);e.chance=int(bounded(a,"chance",100,0,100));
+                e.keep=a.value("keep").toBool(true);e.name=a.value("name").toString().left(100).toStdString();e.automatic=a.value("automatic").toBool(true);e.button=a.value("button").toBool(true);e.chance=int(bounded(a,"chance",100,0,100));
                 e.minSeconds=bounded(a,"min",3,.01,86400);e.maxSeconds=bounded(a,"max",7,e.minSeconds,86400);
                 e.duration=bounded(a,"duration",.12,.01,86400);
                 l.events.push_back(std::move(e));
+            }
+        }
+        if(schema>=13){
+            auto decodePose=[&](QJsonObject p){return Pose{bounded(p,"x",l.x,-8192,8192),bounded(p,"y",l.y,-8192,8192),bounded(p,"scale",l.scale,.01,4),bounded(p,"angle",l.angle,-180,180)};};
+            const auto context=x.value("contexts").toObject();
+            for(auto it=context.begin();it!=context.end();++it){
+                const auto id=it.key().toStdString();
+                if(!id.empty()&&std::none_of(m.submodels.begin(),m.submodels.end(),[&](const auto &sub){return sub.id==id;}))continue;
+                const auto value=it.value().toObject();LayerContext c;
+                if(!id.empty()&&value.value("allPose").isObject())c.allPose=decodePose(value.value("allPose").toObject());
+                if(value.value("allVisible").isBool())c.allVisible=value.value("allVisible").toBool();
+                const auto poses=value.value("poses").toObject();
+                for(auto p=poses.begin();p!=poses.end();++p){
+                    bool ok=false;const int db=p.key().toInt(&ok);
+                    if(ok&&db>=-60&&db<=0&&!id.empty()&&p.value().isObject())c.poses[db]=decodePose(p.value().toObject());
+                }
+                const auto visibility=value.value("visibility").toObject();
+                for(auto v=visibility.begin();v!=visibility.end();++v){
+                    bool ok=false;const int db=v.key().toInt(&ok);
+                    if(ok&&db>=-60&&db<=0&&v.value().isBool())c.visibility[db]=v.value().toBool();
+                }
+                if(c.allPose||c.allVisible.has_value()||!c.poses.empty()||!c.visibility.empty())l.contexts.emplace(id,std::move(c));
             }
         }
         m.layers.push_back(std::move(l));
@@ -351,7 +385,7 @@ bool Store::importModel(const QString &path,Model &out)const{
     const auto json=QJsonDocument::fromJson(file.read(qint64(length)));
     if(!json.isObject())return false;
     const int schema=json.object().value("schema").toInt();
-    if(schema<4||schema>12)return false;
+    if(schema<4||schema>13)return false;
     auto m=decode(id(),json.object());m.audioUuid=defaultAudio(); // UUID микрофона локален машине; используем локальное значение по умолчанию.
     const auto directoryPath=directory(m);
     if(!QDir().mkpath(directoryPath+"/Images"))return false;

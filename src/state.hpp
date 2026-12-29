@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <random>
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 #include <string>
@@ -81,6 +82,12 @@ struct Submodel : VoiceProfile {
 // Слой использует тот же холст и общую матрицу движения, что и аватар.
 enum class LayerTrigger { Manual, Emotion, Volume, Both };
 struct LayerIdle : Idle { bool reveal=false,keep=true; };
+struct LayerContext {
+    std::optional<Pose> allPose;
+    std::map<int,Pose> poses;
+    std::optional<bool> allVisible;
+    std::map<int,bool> visibility;
+};
 struct Layer {
     bool part=false,exclusive=false,locked=false,followHidden=false;
     std::string group;
@@ -91,6 +98,7 @@ struct Layer {
     bool restricted=false,followShake=true,followBreath=true,followSway=true;
     std::set<int> markers;
     std::map<int,Pose> poses;
+    std::map<std::string,LayerContext> contexts; // Empty key = base visibility.
     std::vector<LayerIdle> events;
     bool allows(int db)const{return !restricted||markers.count(db);}
     Pose pose(int db)const{
@@ -118,6 +126,16 @@ struct Model : VoiceProfile {
 };
 // Строим эффективный профиль только при смене состояния/редактировании, не на каждом кадре.
 VoiceProfile resolveProfile(const Model &m,const std::string &id);
+Pose layerPose(const Model &,const Layer &,const std::string &state,int db);
+std::optional<bool> layerVisibility(const Model &,const Layer &,const std::string &state,int db);
+void setLayerPose(Layer &,const std::string &state,std::optional<int> db,Pose);
+void resetLayerPose(Layer &,const std::string &state,std::optional<int> db);
+void setLayerVisibility(Layer &,const std::string &state,std::optional<int> db,bool);
+void resetLayerVisibility(Layer &,const std::string &state,std::optional<int> db);
+bool hasLayerPose(const Layer &,const std::string &state,std::optional<int> db);
+void remapLayerContext(Layer &,const std::string &state,int from,int to,bool swap=false);
+void eraseLayerContextMarker(Layer &,const std::string &state,int db);
+
 void syncMarkers(const Model &m,Submodel &sub);
 // Возвращает новый индекс метки или -1, если значение недопустимо/занято.
 int moveMarker(Model &m,Submodel *sub,size_t index,int db);
@@ -178,13 +196,16 @@ private:
     double delay(const LayerIdle &e);
     void initTrack(Track &t,const Layer &l);
 
-    std::map<std::string,bool> automatic,overrides;
+    std::map<std::string,bool> automatic,overrides,contextVisible;
     std::string activeEmotion;
     int activeDb=-60;
     bool automaticFor(const Model &m,const Layer &l) const;
     bool isVisible(const Layer &l) const;
     void rebuild(const Model &m);
 };
+// Textures reachable without changing outfit/state; voice changes and automatic
+// reveal events must never require decoding on the render thread.
+std::set<std::string> activeImageFiles(const Model &,const std::string &state,const LayerPlayer &);
 // Независимый от OBS автомат состояний. Время задаётся извне для тестов.
 class State {
 public:

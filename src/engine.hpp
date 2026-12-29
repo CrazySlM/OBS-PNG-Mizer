@@ -9,6 +9,7 @@
 #include <mutex>
 #include <map>
 #include <set>
+#include <tuple>
 
 namespace mizer {
 class Engine {
@@ -30,6 +31,7 @@ public:
     bool playEvent(const std::string&,const std::string&,size_t);
     void triggerIdle(const std::string &modelId,const std::string &emotionId,int db,size_t index,const std::string &name,bool previewTest=false);
     void resetPreviewTests();
+    void releasePreviewTextures();
     void reconnectAudio(); // GUI thread
     void tick(float seconds);
     void render(gs_effect_t *effect);
@@ -51,7 +53,16 @@ private:
     gs_timer_range_t *gpuRange=nullptr;
     uint64_t sampledAt=0;
     bool pendingSample=false;
-    struct Request { Model model; QString dir; unsigned revision=0; };
+    struct Request {
+        Model model; QString dir; unsigned revision=0;
+        bool selective=false,modelChanged=true;
+        Selection nextSelection; LayerPlayer nextPlayer;
+        std::set<std::string> files,reused;
+        std::map<std::string,Overlay> overlayFiles;
+        std::set<std::string> keys()const{
+            auto result=files;for(const auto &v:overlayFiles)result.insert(v.first);return result;
+        }
+    };
     struct Bitmap { std::once_flag ready; QImage image,cropped; QRect bounds; };
     struct Decoded { Request request; std::map<std::string,std::shared_ptr<Bitmap>> images; };
     struct Texture { std::shared_ptr<gs_texture_t> gpu; QImage preview; QRect bounds; };
@@ -70,6 +81,18 @@ private:
     void refreshProfile();
     void updateLayerContext();
     void applyRequest(Request request);
+    void prepareAssets(Request &request);
+    Request runtimeRequest();
+    void queueRuntime(Request request);
+    using TextureKey=std::tuple<QString,int,int,std::string>;
+    struct WarmTexture{Texture texture;uint64_t used=0;};
+    std::map<TextureKey,WarmTexture> warm;
+    uint64_t cacheClock=0;
+    bool sameTextureOrigin(const Request &)const;
+    TextureKey keyFor(const Request &,const std::string &)const;
+    const Texture *cachedTexture(const Request &,const std::string &)const;
+    void finishTextures(const Request &);
+
     Selection selection;
     LayerPlayer layerPlayer;
     VoiceProfile profile;

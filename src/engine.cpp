@@ -10,19 +10,14 @@ namespace mizer {
 static std::string objectKey(const Overlay &v){
     return v.opacity==100?v.image:v.image+"#"+std::to_string(v.opacity);
 }
-static std::map<std::string,Overlay> overlays(const Model &m){
+static std::map<std::string,Overlay> overlays(const Model &m,const std::optional<std::string> &active={}){
     std::map<std::string,Overlay> result;
     auto collect=[&](const VoiceProfile &p){
         for(const auto &l:p.levels)for(const auto &i:l.idle)for(const auto &f:i.animation)
             for(const auto &v:f.objects)if(v.opacity!=100)result.emplace(objectKey(v),v);
     };
-    collect(m);for(const auto &sub:m.submodels)collect(sub);
+    if(active)collect(resolveProfile(m,*active));else{collect(m);for(const auto &sub:m.submodels)collect(sub);}
     return result;
-}
-static bool sameFiles(const Model &a,const Model &b){
-    if(imageFiles(a)!=imageFiles(b))return false;
-    const auto x=overlays(a),y=overlays(b);
-    return x.size()==y.size()&&std::equal(x.begin(),x.end(),y.begin(),[](auto &l,auto &r){return l.first==r.first;});
 }
 Engine::Engine(){
     meter=obs_volmeter_create(OBS_FADER_LOG);
@@ -37,7 +32,7 @@ Engine::~Engine(){
     obs_enter_graphics();
     if(gpuTimer)gs_timer_destroy(gpuTimer);
     if(gpuRange)gs_timer_range_destroy(gpuRange);
-    clearTextures(textures);clearTextures(staging);obs_leave_graphics();
+    clearTextures(textures);clearTextures(staging);warm.clear();obs_leave_graphics();
 }
 void Engine::volume(void *p,const float*,const float *values,const float*){
     auto &self=*static_cast<Engine*>(p);
@@ -101,23 +96,89 @@ void Engine::applyAudioSettings(const Model &draft){
     if(reconnect)reconnectAudio();
 }
 void Engine::applyRequest(Request request){
-    // A decode may have started before a live audio edit. Keep the newest controls.
     copyAudioSettings(request.model,requested.model);
-    if(current.model.id!=request.model.id)selection.clear();
-    layerPlayer.bind(current.model,request.model);
-    current=std::move(request);selection.validate(current.model);refreshProfile();
+    const auto oldState=selection.active();
+    if(request.selective){
+        selection=request.nextSelection;layerPlayer=request.nextPlayer;
+    }else{
+        if(current.model.id!=request.model.id)selection.clear();
+        layerPlayer.bind(current.model,request.model);
+    }
+    const bool reset=request.modelChanged||oldState!=selection.active()||current.model.id!=request.model.id;
+    current=std::move(request);selection.validate(current.model);
+    if(reset)refreshProfile();else updateLayerContext();
+}
+void Engine::prepareAssets(Request &r){
+    r.reused.clear();
+    if(r.selective){
+        const auto id=r.nextSelection.active();
+        const auto effective=resolveProfile(r.model,id);
+        int db=-60;for(const auto &l:effective.levels)if(l.db<=frame.db)db=l.db;
+        r.nextPlayer.updateContext(r.model,id,db);
+        r.files=activeImageFiles(r.model,id,r.nextPlayer);r.overlayFiles=overlays(r.model,id);
+    }else{
+        const auto all=imageFiles(r.model);r.files=std::set<std::string>(all.begin(),all.end());r.overlayFiles=overlays(r.model);
+    }
+}
+Engine::Request Engine::runtimeRequest(){
+    Request r=requested;
+    if(current.revision==requested.revision){r.nextSelection=selection;r.nextPlayer=layerPlayer;}
+    r.modelChanged=requested.revision!=current.revision&&requested.modelChanged;r.selective=true;return r;
+}
+void Engine::queueRuntime(Request r){
+    r.revision=++revision;prepareAssets(r);requested=std::move(r);
+    // No context or texture upload is needed if the exact set is already active.
+    if(!worker.valid()&&!uploading&&sameTextureOrigin(requested)&&requested.keys()==current.keys()&&textures.size()==current.keys().size()){
+        applyRequest(requested);started=revision;
+    }
+}
+bool Engine::sameTextureOrigin(const Request &r)const{
+    return r.dir==current.dir&&r.model.width==current.model.width&&r.model.height==current.model.height&&r.selective==current.selective;
+}
+Engine::TextureKey Engine::keyFor(const Request &r,const std::string &name)const{
+    return {r.dir,r.model.width,r.model.height,name};
+}
+const Engine::Texture *Engine::cachedTexture(const Request &request,const std::string &name)const{
+    if(sameTextureOrigin(request))if(auto it=textures.find(name);it!=textures.end())return &it->second;
+    if(request.selective)if(auto it=warm.find(keyFor(request,name));it!=warm.end())return &it->second.texture;
+    return nullptr;
+}
+void Engine::finishTextures(const Request &request){
+    // Graphics context is held. Active textures are never subject to the warm budget.
+    constexpr size_t budget=64ULL*1024*1024;constexpr size_t limit=128;
+    if(request.selective){
+        for(auto &[name,t]:textures){
+            auto key=keyFor(current,name);
+            if(!current.selective||(sameTextureOrigin(request)&&staging.count(name)))continue;
+            warm[key]={std::move(t),++cacheClock};
+        }
+        for(const auto &[name,t]:staging)warm.erase(keyFor(request,name));
+        auto bytes=[](const Texture &t){return size_t(t.bounds.width())*t.bounds.height()*4;};
+        size_t used=0;for(auto &[key,t]:warm)used+=bytes(t.texture);
+        while(used>budget||warm.size()>limit){
+            auto oldest=std::min_element(warm.begin(),warm.end(),[](auto &a,auto &b){return a.second.used<b.second.used;});
+            if(oldest==warm.end())break;used-=bytes(oldest->second.texture);warm.erase(oldest);
+        }
+    }else warm.clear();
+    clearTextures(textures);textures.swap(staging);
+    size_t cpu=0,gpu=0;
+    for(const auto &[name,t]:textures){cpu+=size_t(t.preview.sizeInBytes());gpu+=size_t(t.bounds.width())*t.bounds.height()*4;}
+    for(const auto &[key,t]:warm)gpu+=size_t(t.texture.bounds.width())*t.texture.bounds.height()*4;
+    textureBytes=gpu;previewBytes=cpu;
 }
 void Engine::triggerEmotion(const std::string &modelId,const std::string &id){
     std::lock_guard guard(mutex);
     if(current.model.id!=modelId||requested.model.id!=modelId)return;
     if(std::none_of(current.model.submodels.begin(),current.model.submodels.end(),[&](const auto &s){return s.id==id;}))return;
-    selection.toggle(id);refreshProfile();
+    if(!current.selective){selection.toggle(id);refreshProfile();}
+    else{auto r=runtimeRequest();r.nextSelection.toggle(id);queueRuntime(std::move(r));}
 }
 void Engine::holdSubmodel(const std::string &modelId,const std::string &id,bool pressed){
     std::lock_guard guard(mutex);
     if(current.model.id!=modelId||requested.model.id!=modelId)return;
     if(std::none_of(current.model.submodels.begin(),current.model.submodels.end(),[&](const auto &s){return s.id==id;}))return;
-    auto previous=selection.active();selection.hold(id,pressed);if(previous!=selection.active())refreshProfile();
+    if(!current.selective){auto previous=selection.active();selection.hold(id,pressed);if(previous!=selection.active())refreshProfile();}
+    else{auto r=runtimeRequest();r.nextSelection.hold(id,pressed);queueRuntime(std::move(r));}
 }
 std::set<std::string> Engine::outfit(){
     std::lock_guard guard(mutex);
@@ -125,15 +186,24 @@ std::set<std::string> Engine::outfit(){
 }
 void Engine::wear(const std::string &modelId,const std::set<std::string> &ids){
     std::lock_guard guard(mutex);
-    if(current.model.id==modelId&&requested.model.id==modelId)layerPlayer.wear(current.model,ids);
+    if(current.model.id==modelId&&requested.model.id==modelId){
+        if(!current.selective)layerPlayer.wear(current.model,ids);
+        else{auto r=runtimeRequest();r.nextPlayer.wear(r.model,ids);queueRuntime(std::move(r));}
+    }
 }
 void Engine::toggleLayer(const std::string &modelId,const std::string &id){
     std::lock_guard guard(mutex);
-    if(current.model.id==modelId&&requested.model.id==modelId)layerPlayer.toggle(current.model,id);
+    if(current.model.id==modelId&&requested.model.id==modelId){
+        if(!current.selective)layerPlayer.toggle(current.model,id);
+        else{auto r=runtimeRequest();r.nextPlayer.toggle(r.model,id);queueRuntime(std::move(r));}
+    }
 }
 void Engine::holdLayer(const std::string &modelId,const std::string &id,bool pressed){
     std::lock_guard guard(mutex);
-    if(current.model.id==modelId&&(!pressed||requested.model.id==modelId))layerPlayer.hold(current.model,id,pressed);
+    if(current.model.id==modelId&&(!pressed||requested.model.id==modelId)){
+        if(!current.selective||requested.model.id!=modelId)layerPlayer.hold(current.model,id,pressed);
+        else{auto r=runtimeRequest();r.nextPlayer.hold(r.model,id,pressed);queueRuntime(std::move(r));}
+    }
 }
 std::set<std::string> Engine::activeLayers(){
     std::lock_guard guard(mutex);std::set<std::string> ids;
@@ -141,10 +211,17 @@ std::set<std::string> Engine::activeLayers(){
         for(const auto &item:layerPlayer.visible())ids.insert(current.model.layers[item.index].id);
     return ids;
 }
-void Engine::clearEmotion(){std::lock_guard guard(mutex);selection.clear();refreshProfile();}
+void Engine::clearEmotion(){
+    std::lock_guard guard(mutex);
+    if(!current.selective||current.model.id!=requested.model.id){selection.clear();refreshProfile();}
+    else{auto r=runtimeRequest();r.nextSelection.clear();queueRuntime(std::move(r));}
+}
 bool Engine::playEvent(const std::string &modelId,const std::string &id,size_t j){
     std::lock_guard guard(mutex);
-    return current.model.id==modelId&&requested.model.id==modelId&&layerPlayer.playEvent(current.model,id,j);
+    if(current.model.id!=modelId||requested.model.id!=modelId)return false;
+    if(!current.selective)return layerPlayer.playEvent(current.model,id,j);
+    auto r=runtimeRequest();if(!r.nextPlayer.playEvent(r.model,id,j))return false;
+    queueRuntime(std::move(r));return true;
 }
 void Engine::triggerIdle(const std::string &modelId,const std::string &emotionId,int db,size_t index,const std::string &name,bool previewTest){
     std::lock_guard guard(mutex);
@@ -160,12 +237,35 @@ void Engine::resetPreviewTests(){
     if(current.model.id!=requested.model.id||current.model.id.empty())return;
     selection.clear();layerPlayer.bind(Model{},current.model);refreshProfile();
 }
+void Engine::releasePreviewTextures(){
+    if(testDb.load()<-60||visible.load()>0||previewOpen.load())return;
+    obs_enter_graphics();
+    {
+        std::lock_guard guard(mutex);
+        if(!requested.selective&&(!textures.empty()||!staging.empty()||uploading||started==revision)){
+            // Invalidate in-flight upload/decode without waiting on the UI thread.
+            requested.revision=++revision;
+            clearTextures(textures);clearTextures(staging);warm.clear();uploading.reset();
+            textureBytes=0;previewBytes=0;
+        }
+    }
+    obs_leave_graphics();
+}
 void Engine::setModel(Model model, QString dir){
     {
         std::lock_guard guard(mutex);
-        requested={std::move(model),std::move(dir),++revision};
-        // Изменение порогов и эффектов не требует повторной загрузки PNG.
-        if(!worker.valid()&&!uploading&&requested.dir==current.dir&&requested.model.width==current.model.width&&requested.model.height==current.model.height&&sameFiles(requested.model,current.model)){
+        Request r{std::move(model),std::move(dir),++revision};
+        r.selective=testDb.load()<-60;
+        if(r.selective){
+            const auto &prior=requested.revision==current.revision?current.model:requested.model;
+            r.nextSelection=requested.revision==current.revision?selection:requested.nextSelection;
+            r.nextPlayer=requested.revision==current.revision?layerPlayer:requested.nextPlayer;
+            if(prior.id!=r.model.id)r.nextSelection.clear();
+            r.nextSelection.validate(r.model);r.nextPlayer.bind(prior,r.model);
+        }
+        prepareAssets(r);requested=std::move(r);
+        // Same texture set: placement and audio edits remain instantaneous.
+        if(!worker.valid()&&!uploading&&sameTextureOrigin(requested)&&requested.keys()==current.keys()&&textures.size()==current.keys().size()){
             applyRequest(requested);started=revision;
         }
     }
@@ -184,7 +284,10 @@ Engine::Decoded Engine::decode(Request request){
             if(it->second.expired())it=cache.erase(it);else ++it;
         }
     }
-    for(const auto &name:imageFiles(out.request.model)){
+    std::set<std::string> read=out.request.files;
+    for(const auto &name:out.request.reused)read.erase(name);
+    for(const auto &[key,v]:out.request.overlayFiles)if(!out.request.reused.count(key))read.insert(v.image);
+    for(const auto &name:read){
         const auto path=out.request.dir+"/"+QString::fromStdString(name);
         std::shared_ptr<Bitmap> bitmap;
         {
@@ -202,12 +305,14 @@ Engine::Decoded Engine::decode(Request request){
         if(bitmap->image.isNull()){blog(LOG_WARNING,"[OBS-PNG-Mizer] Invalid PNG: %s",name.c_str());continue;}
         out.images.emplace(name,std::move(bitmap));
     }
-    for(const auto &[key,v]:overlays(out.request.model)){
+    for(const auto &[key,v]:out.request.overlayFiles){
+        if(out.request.reused.count(key))continue;
         auto it=out.images.find(v.image);if(it==out.images.end())continue;
         QImage img(width,height,it->second->image.format());img.fill(Qt::transparent);
         QPainter painter(&img);painter.setOpacity(v.opacity/100.);painter.drawImage(0,0,it->second->image);painter.end();
         auto bitmap=std::make_shared<Bitmap>();bitmap->image=std::move(img);bitmap->bounds=it->second->bounds;bitmap->cropped=bitmap->image.copy(bitmap->bounds);out.images.emplace(key,std::move(bitmap));
     }
+    for(const auto &name:out.request.reused)out.images.erase(name);
     return out;
 }
 void Engine::clearTextures(std::map<std::string,Texture>& map){
@@ -217,7 +322,9 @@ void Engine::clearTextures(std::map<std::string,Texture>& map){
 void Engine::startDecode(){
     if(worker.valid()||uploading||started==revision)return;
     started=revision;loadStarted=os_gettime_ns();
-    try{worker=std::async(std::launch::async,&Engine::decode,requested);}
+    auto request=requested;
+    for(const auto &name:request.keys())if(cachedTexture(request,name))request.reused.insert(name);
+    try{worker=std::async(std::launch::async,&Engine::decode,std::move(request));}
     catch(const std::exception &e){blog(LOG_ERROR,"[OBS-PNG-Mizer] Cannot start decoder: %s",e.what());}
 }
 void Engine::processLoad(){
@@ -227,6 +334,8 @@ void Engine::processLoad(){
     }
     if(uploading&&uploading->request.revision!=revision){clearTextures(staging);uploading.reset();}
     if(uploading){
+        for(const auto &name:uploading->request.reused)if(!staging.count(name))
+            if(const auto *t=cachedTexture(uploading->request,name))staging.emplace(name,*t);
         // Ограничиваем загрузку четырьмя текстурами и ориентиром 4 MiB за кадр; старый набор остаётся до полной замены.
         size_t bytesUploaded=0;
         for(int n=0;n<4&&!uploading->images.empty()&&(n==0||bytesUploaded<4*1024*1024);++n){
@@ -251,10 +360,13 @@ void Engine::processLoad(){
             uploading->images.erase(it);
         }
         if(uploading->images.empty()){
-            clearTextures(textures);textures.swap(staging);
-            size_t bytes=0;for(auto &entry:textures)bytes+=size_t(entry.second.preview.sizeInBytes());
-            size_t gpuBytes=0;for(auto &entry:textures)gpuBytes+=size_t(entry.second.bounds.width())*entry.second.bounds.height()*4;
-            textureBytes=gpuBytes;previewBytes=bytes;loadMs=(os_gettime_ns()-loadStarted)/1000000;applyRequest(std::move(uploading->request));uploading.reset();
+            // On a manual transition keep the old frame if any required image failed.
+            if(uploading->request.selective&&!uploading->request.modelChanged&&staging.size()!=uploading->request.keys().size()&&!current.model.id.empty()){
+                blog(LOG_WARNING,"[OBS-PNG-Mizer] Texture set incomplete; retaining current configuration");
+                clearTextures(staging);requested=current;requested.revision=revision;current.revision=revision;uploading.reset();return;
+            }
+            finishTextures(uploading->request);loadMs=(os_gettime_ns()-loadStarted)/1000000;
+            applyRequest(std::move(uploading->request));uploading.reset();
             // Размер OBS публикуем только после полной загрузки, вместе с новым набором текстур.
             dimensions.store((uint64_t(current.model.width)<<32)|uint64_t(current.model.height),std::memory_order_release);
 
@@ -263,7 +375,15 @@ void Engine::processLoad(){
     startDecode();
 }
 void Engine::tick(float seconds){
-    if(!previewOpen.load()&&visible.load()<=0){signalDb=-60;return;}
+    if(!previewOpen.load()&&visible.load()<=0){
+        signalDb=-60;
+        if(testDb.load()>=-60){
+            std::lock_guard guard(mutex);
+            if(worker.valid()&&worker.wait_for(std::chrono::seconds(0))==std::future_status::ready)
+                try{worker.get();}catch(const std::exception &){}
+        }
+        return;
+    }
     bool gpuWork=false;
     {
         std::lock_guard guard(mutex);

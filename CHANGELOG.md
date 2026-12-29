@@ -1,5 +1,11 @@
 # Changelog / История изменений
 
+## Unreleased — Context Shift
+
+[Рабочий план и статус проверок / Draft scope and QA status](docs/CONTEXT-SHIFT.md)
+
+*Название: ChatGPT. Context Shift — настройки объектов меняются вместе с контекстом состояния и громкости, а Shift также означает массовый выбор. / Named by ChatGPT for state- and volume-aware editing and Shift selection.*
+
 ## 2.3.0
 
 [Каскадные настройки модели и предпросмотр для тестов / Unified model settings and isolated preview](docs/RELEASE-2.3.0.md)

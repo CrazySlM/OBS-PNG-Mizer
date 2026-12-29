@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "state.hpp"
+#include <type_traits>
 namespace mizer {
 // Метки наследуются по значению dB, а не по индексу (индексы меняются при вставке).
 static const Level *at(const std::vector<Level> &v,int db){
@@ -27,9 +28,14 @@ int moveMarker(Model &m,Submodel *sub,size_t index,int db){
         return &s!=sub&&!s.inheritMarkers&&at(s.levels,previous);
     })||(sub&&at(m.levels,previous));
     for(auto &layer:m.layers){
-        if(layer.markers.count(previous))layer.markers.insert(db);
-        if(layer.poses.count(previous))layer.poses.emplace(db,layer.poses.at(previous));
-        if(!shared){layer.markers.erase(previous);layer.poses.erase(previous);}
+        if(!sub){
+            if(layer.markers.count(previous))layer.markers.insert(db);
+            if(layer.poses.count(previous))layer.poses.emplace(db,layer.poses.at(previous));
+            if(!shared){layer.markers.erase(previous);layer.poses.erase(previous);}
+        }
+        // Independent markers must not mutate another state's common pose map.
+        remapLayerContext(layer,sub?sub->id:std::string{},previous,db);
+        if(!sub)for(const auto &child:m.submodels)if(child.inheritMarkers)remapLayerContext(layer,child.id,previous,db);
     }
     levels[index].db=db;
     std::sort(levels.begin(),levels.end(),[](const Level &a,const Level &b){return a.db<b.db;});
@@ -70,6 +76,80 @@ VoiceProfile resolveProfile(const Model &m,const std::string &id){
         }
     }
     return p;
+}
+// Unknown or independent thresholds use the common base pose, preserving legacy packages.
+Pose layerPose(const Model &,const Layer &l,const std::string &id,int db){
+    if(!id.empty()){
+        const auto c=l.contexts.find(id);
+        if(c!=l.contexts.end()){
+            const auto p=c->second.poses.find(db);
+            if(p!=c->second.poses.end())return p->second;
+            if(c->second.allPose)return *c->second.allPose;
+        }
+    }
+    const auto exact=l.poses.find(db);
+    if(exact!=l.poses.end())return exact->second;
+    return l.pose(db);
+}
+std::optional<bool> layerVisibility(const Model &,const Layer &l,const std::string &id,int db){
+    auto find=[&](const std::string &key,int marker)->std::optional<bool>{
+        const auto it=l.contexts.find(key);if(it==l.contexts.end())return {};
+        const auto p=it->second.visibility.find(marker);
+        return p==it->second.visibility.end()?it->second.allVisible:std::optional<bool>{p->second};
+    };
+    if(!id.empty())if(auto value=find(id,db);value.has_value())return value;
+    return find("",db);
+}
+bool hasLayerPose(const Layer &l,const std::string &id,std::optional<int> db){
+    if(id.empty())return db?l.poses.count(*db)!=0:true;
+    auto c=l.contexts.find(id);return c!=l.contexts.end()&&(db?c->second.poses.count(*db)!=0:c->second.allPose.has_value());
+}
+void setLayerPose(Layer &l,const std::string &id,std::optional<int> db,Pose p){
+    if(id.empty()){
+        if(db)l.poses[*db]=p;
+        else{l.x=p.x;l.y=p.y;l.scale=p.scale;l.angle=p.angle;l.poses.clear();}
+    }else{
+        auto &c=l.contexts[id];
+        if(db)c.poses[*db]=p;
+        else{c.allPose=p;c.poses.clear();}
+    }
+}
+void resetLayerPose(Layer &l,const std::string &id,std::optional<int> db){
+    if(id.empty()){
+        if(db){if(*db!=-60)l.poses.erase(*db);else l.poses.erase(-60);}
+        else setLayerPose(l,{},std::nullopt,l.pose(-60));
+    }else{
+        const auto it=l.contexts.find(id);if(it==l.contexts.end())return;
+        if(db)it->second.poses.erase(*db);
+        else{it->second.poses.clear();it->second.allPose.reset();}
+    }
+}
+void setLayerVisibility(Layer &l,const std::string &id,std::optional<int> db,bool value){
+    auto &c=l.contexts[id];if(db)c.visibility[*db]=value;
+    else{c.allVisible=value;c.visibility.clear();}
+}
+void resetLayerVisibility(Layer &l,const std::string &id,std::optional<int> db){
+    auto it=l.contexts.find(id);if(it==l.contexts.end())return;
+    if(db)it->second.visibility.erase(*db);
+    else{it->second.allVisible.reset();it->second.visibility.clear();}
+}
+void remapLayerContext(Layer &l,const std::string &id,int from,int to,bool swap){
+    const auto it=l.contexts.find(id);if(it==l.contexts.end())return;
+    auto remap=[&](auto &values){
+        using V=typename std::decay_t<decltype(values)>::mapped_type;
+        std::optional<V> a,b;
+        if(auto x=values.find(from);x!=values.end())a=x->second;
+        if(auto x=values.find(to);x!=values.end())b=x->second;
+        values.erase(from);values.erase(to);
+        if(a)values[to]=*a;
+        else if(b&&!swap)values[to]=*b;
+        if(swap&&b)values[from]=*b;
+    };
+    remap(it->second.poses);remap(it->second.visibility);
+}
+void eraseLayerContextMarker(Layer &l,const std::string &id,int db){
+    auto it=l.contexts.find(id);if(it==l.contexts.end())return;
+    it->second.poses.erase(db);it->second.visibility.erase(db);
 }
 std::vector<std::string> imageFiles(const Model &m){
     std::vector<std::string> result;
@@ -143,14 +223,15 @@ bool LayerPlayer::automaticFor(const Model &m,const Layer &l)const{
 }
 bool LayerPlayer::isVisible(const Layer &l)const{
     if(has(held,l.id))return true;
-    if(l.trigger==LayerTrigger::Manual)return has(selected,l.id);
     auto it=overrides.find(l.id);if(it!=overrides.end())return it->second;
+    if(auto c=contextVisible.find(l.id);c!=contextVisible.end())return c->second;
+    if(l.trigger==LayerTrigger::Manual)return has(selected,l.id);
     auto state=automatic.find(l.id);return state!=automatic.end()&&state->second;
 }
 void LayerPlayer::bind(const Model &old,const Model &m){
     if(old.id!=m.id){choices.clear();selected.clear();held.clear();activeEmotion.clear();activeDb=-60;}
     // On save/model switch reevaluate automation; manual selections survive ordinary edits.
-    automatic.clear();overrides.clear();
+    automatic.clear();overrides.clear();contextVisible.clear();
     for(const auto &l:m.layers){
         auto it=old.id==m.id?std::find_if(old.layers.begin(),old.layers.end(),[&](const auto &x){return x.id==l.id;}):old.layers.end();
         if(it==old.layers.end()||it->enabled!=l.enabled||it->trigger!=l.trigger||it->group!=l.group){
@@ -158,6 +239,7 @@ void LayerPlayer::bind(const Model &old,const Model &m){
             removeId(selected,l.id);if(l.enabled&&l.trigger==LayerTrigger::Manual)selected.push_back(l.id);
         }
         if(l.trigger!=LayerTrigger::Manual)automatic[l.id]=automaticFor(m,l);
+        if(auto v=layerVisibility(m,l,activeEmotion,activeDb);v.has_value())contextVisible[l.id]=*v;
     }
     auto missing=[&](const std::string &id){return std::none_of(m.layers.begin(),m.layers.end(),[&](const auto &l){return l.id==id;});};
     selected.erase(std::remove_if(selected.begin(),selected.end(),missing),selected.end());
@@ -190,7 +272,7 @@ Pose LayerPlayer::world(const Model &m,const Item &item) const{
             clip=&l.events[size_t(track->second.playing)].animation;
             frameIndex=track->second.clip.index;
         }
-        Pose p=l.pose(activeDb);
+        Pose p=layerPose(m,l,activeEmotion,activeDb);
         if(!l.anchors.empty())for(const auto &v:items){
             auto anchor=l.anchors.find(m.layers[v.index].id);
             if(anchor!=l.anchors.end()){p=compose(p,anchor->second);break;}
@@ -240,11 +322,11 @@ void LayerPlayer::rebuild(const Model &m){
         if(!exclusive.count(l.group)||!l.allows(activeDb))continue;
         auto rank=[&](const Layer &v){
             if(has(held,v.id))return 4;
-            if(v.trigger!=LayerTrigger::Manual)return isVisible(v)?3:0;
+            if(v.trigger!=LayerTrigger::Manual||contextVisible.count(v.id))return isVisible(v)?3:0;
             if(choices[l.group]==v.id)return 2;
             return isVisible(v)?1:0;
         };
-        if(!rank(l)&&l.trigger!=LayerTrigger::Manual)continue;
+        if(!rank(l)&&(l.trigger!=LayerTrigger::Manual||contextVisible.count(l.id)))continue;
         auto it=winners.find(l.group);
         if(it==winners.end()||rank(l)>rank(m.layers[it->second]))winners[l.group]=i;
     }
@@ -285,6 +367,15 @@ void LayerPlayer::updateContext(const Model &m,const std::string &emotion,int db
     activeEmotion=emotion;activeDb=db;
     bool changed=moved;
     for(const auto &l:m.layers){
+        const auto v=layerVisibility(m,l,emotion,db);
+        const auto old=contextVisible.find(l.id);
+        const bool different=v.has_value()!=(old!=contextVisible.end())||(v.has_value()&&old!=contextVisible.end()&&*v!=old->second);
+        if(different){
+            if(v)contextVisible[l.id]=*v;else contextVisible.erase(l.id);
+            overrides.erase(l.id);changed=true;
+        }
+    }
+    for(const auto &l:m.layers){
         if(l.trigger==LayerTrigger::Manual)continue;
         auto &previous=automatic[l.id];const bool next=automaticFor(m,l);
         if(next!=previous){previous=next;overrides.erase(l.id);changed=true;}
@@ -300,14 +391,12 @@ void LayerPlayer::updateContext(const Model &m,const std::string &emotion,int db
 void LayerPlayer::toggle(const Model &m,const std::string &id){
     const auto it=std::find_if(m.layers.begin(),m.layers.end(),[&](const auto &l){return l.id==id;});
     if(it==m.layers.end())return;
-    if(it->trigger==LayerTrigger::Manual&&!it->group.empty()&&
+    if(it->trigger==LayerTrigger::Manual&&!contextVisible.count(id)&&!it->group.empty()&&
         std::any_of(m.layers.begin(),m.layers.end(),[&](auto &l){return l.group==it->group&&l.exclusive;})){
         choices[it->group]=id;rebuild(m);return;
     }
-    if(it->trigger!=LayerTrigger::Manual){
-        const auto override=overrides.find(id);
-        const bool current=override==overrides.end()?automatic[id]:override->second;
-        overrides[id]=!current;
+    if(it->trigger!=LayerTrigger::Manual||contextVisible.count(id)){
+        overrides[id]=!isVisible(*it);
     }else if(has(selected,id))removeId(selected,id);else selected.push_back(id);
     rebuild(m);
 }
@@ -354,13 +443,13 @@ void LayerPlayer::step(const Model &m,double dt){
         // Events on one layer take turns. Other layers run independently.
         for(size_t j=0;j<l.events.size();++j){
             const auto &e=l.events[j];
-            if(e.enabled&&e.chance&&(shown||e.reveal))t.waits[j]-=dt;
+            if(e.automatic&&e.enabled&&e.chance&&(shown||e.reveal))t.waits[j]-=dt;
         }
         // Rotate priority so equal, short intervals cannot starve later events.
         for(size_t k=0;k<l.events.size();++k){
             const size_t j=(t.next+k)%l.events.size();
             const auto &e=l.events[j];
-            if((!shown&&!e.reveal)||t.waits[j]>1e-9)continue;
+            if(!e.automatic||!e.enabled||!e.chance||(!shown&&!e.reveal)||t.waits[j]>1e-9)continue;
             if(std::uniform_int_distribution<int>(1,100)(random)>e.chance){
                 t.waits[j]=delay(e);continue;
             }
@@ -376,6 +465,40 @@ void LayerPlayer::step(const Model &m,double dt){
         if(it!=tracks.end()&&it->second.playing>=0)item.image=it->second.image;
         else item.image=item.playback.advance(l.animation,l.image,dt,true);
     }
+}
+std::set<std::string> activeImageFiles(const Model &m,const std::string &id,const LayerPlayer &player){
+    std::set<std::string> files;
+    auto add=[&](const std::string &name){if(!name.empty())files.insert(name);};
+    auto clip=[&](const Animation &a){for(const auto &f:a){add(f.image);for(const auto &o:f.objects)add(o.image);}};
+    const auto profile=resolveProfile(m,id);
+    for(const auto &level:profile.levels){
+        add(level.image);clip(level.animation);for(const auto &name:level.variations)add(name);
+        // Keep named reactions for the active state immediately callable, even
+        // if manual-only; never preload reactions of unrelated states.
+        for(const auto &e:level.idle){add(e.image);clip(e.animation);}
+    }
+    std::set<size_t> visible;
+    for(const auto &item:player.visible())visible.insert(item.index);
+    // A temporary manual visibility override can expire after visiting another
+    // level. Include the default winners as well as today's override winners.
+    auto withoutOverrides=player;withoutOverrides.bind(m,m);
+    for(const auto &level:profile.levels){
+        auto candidate=player;candidate.updateContext(m,id,level.db);
+        for(const auto &item:candidate.visible())visible.insert(item.index);
+        auto defaults=withoutOverrides;defaults.updateContext(m,id,level.db);
+        for(const auto &item:defaults.visible())visible.insert(item.index);
+        for(size_t n=0;n<m.layers.size();++n){
+            const auto &l=m.layers[n];if(!l.allows(level.db))continue;
+            for(const auto &e:l.events)if(e.reveal&&e.automatic&&e.enabled&&e.chance>0){
+                visible.insert(n);break;
+            }
+        }
+    }
+    for(size_t index:visible)if(index<m.layers.size()){
+        const auto &l=m.layers[index];add(l.image);clip(l.animation);
+        for(const auto &event:l.events){add(event.image);clip(event.animation);}
+    }
+    return files;
 }
 const Level &State::baseLevel(const VoiceProfile &m)const{
     const auto &l=m.levels[active];return l.image.empty()&&l.animation.empty()?m.levels.front():l;

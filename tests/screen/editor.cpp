@@ -43,6 +43,7 @@ void Engine::setModel(Model m,QString dir){
     layerPlayer.bind(current.model,m);current={m,dir,1};selection.validate(current.model);
 }
 void Engine::reconnectAudio(){}
+void Engine::releasePreviewTextures(){}
 void Engine::clearEmotion(){selection.clear();}
 void Engine::triggerEmotion(const std::string&modelId,const std::string&id){if(modelId==current.model.id)selection.toggle(id);}
 void Engine::holdSubmodel(const std::string&modelId,const std::string&id,bool pressed){if(modelId==current.model.id)selection.hold(id,pressed);}
@@ -286,6 +287,9 @@ int main(int argc,char **argv){
             if(b->isVisible()&&!b->isChecked()&&!check(b->height()<=b->sizeHint().height()*2&&b->parentWidget()->height()<=b->parentWidget()->sizeHint().height()*2,75,"collapsed section inflated vertically"))return;
         if(!check(animationFold->mapTo(&window,QPoint()).y()+animationFold->height()<window.height(),80,"collapsed animation title hidden below viewport"))return;
         if(!check(window.grab().save("settings-2.3.png"),60,"settings screenshot"))return;
+        auto *allLevels=window.findChild<QPushButton*>("allLayerMarks");
+        if(!check(allLevels&&allLevels->isVisible(),81,"all-level scope missing"))return;
+        allLevels->click();flush();
         auto *placementFold=foldButton("/layerPlacement/piece6");
         if(!check(placementFold&&!placementFold->isChecked(),74,"placement subtree not folded"))return;
         placementFold->click();flush();
@@ -301,7 +305,7 @@ int main(int argc,char **argv){
         save->click();flush();
         auto moved=[&]{for(const auto &v:engine.preview().layers)if(v.id=="piece6")return v.x==1;return false;};
         if(!check(moved(),36,"common layer placement not saved"))return;
-        int current=library->currentRow();library->setCurrentRow(1-current);library->setCurrentRow(current);flush();
+        int current=library->currentRow();library->setCurrentRow(1-current);flush();library->setCurrentRow(current);flush();
         if(!check(moved(),37,"placement lost after model reload"))return;
         auto saved=store.loadAll();auto active=store.active();
         auto found=std::find_if(saved.begin(),saved.end(),[&](auto &m){return m.id==active;});
