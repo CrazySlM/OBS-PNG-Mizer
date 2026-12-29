@@ -94,7 +94,16 @@ private:
     QCache<QString,QImage> artwork{96};
     size_t sheet=0;
     int mode=0,dragDb=-60;
-    bool localPose=false,galleryOpen=false;
+    bool localPose=false,galleryOpen=false,allLayerMarks=false;
+    QListWidget *objectList=nullptr;
+    std::string revealLayer;
+    std::optional<Pose> copiedPose;
+    std::string layerState() {return sub()?sub()->id:std::string{};}
+    std::optional<int> layerScope() {return allLayerMarks?std::nullopt:std::optional<int>{level().db};}
+    Pose editingPose(const Layer &l) {return layerPose(draft,l,layerState(),allLayerMarks?-60:level().db);}
+    std::set<std::string> selectedObjects() const;
+    void deleteSelectedObjects();
+    void moveSelectedObjects(int direction);
     void changeMode(int);
     void refreshStudio();
     void showActions(QVBoxLayout*);
@@ -176,7 +185,7 @@ private:
     bool commitDraft();
     bool resolveDirty();
     void loadDraft();
-    void refreshLayers();
+    void refreshLayers(bool rebuildList=true);
     void addLayer(bool sequence);
     void activate(int);
     void addModel();

@@ -80,8 +80,8 @@ int main(int argc,char **argv){
     layer.part=true;layer.pivotX=42;layer.pivotY=-120;layer.animation[1].offset={5,-12,1.2,45};
     layer.trigger=mizer::LayerTrigger::Both;layer.emotionId="rage";layer.minDb=-30;layer.maxDb=-10;
     layer.restricted=true;layer.markers={-30};layer.followShake=false;layer.followSway=false;
-    layer.poses[-30]={4,5,.7,8};model.variationMode=1;model.variationMs=230;
-    mizer::LayerIdle ev;ev.image=store.importPng(model,png);ev.reveal=true;ev.keep=false;
+    layer.poses[-30]={4,5,.7,8};mizer::setLayerPose(layer,"rage",std::nullopt,{8,9,.8,10});mizer::setLayerPose(layer,"rage",-30,{12,13,.9,14});mizer::setLayerVisibility(layer,"rage",-30,false);model.variationMode=1;model.variationMs=230;
+    mizer::LayerIdle ev;ev.image=store.importPng(model,png);ev.reveal=true;ev.keep=false;ev.automatic=false;ev.name="Manual example";
     ev.animation={{ev.image,.15},{anim.front().image,.22}};layer.events.push_back(ev);
     layer.group="Hair";layer.exclusive=layer.locked=layer.followHidden=true;
     layer.anchors["hair"]={3,5,.8,45};model.looks["Blue"]={"layer"};
@@ -104,6 +104,10 @@ int main(int argc,char **argv){
     assert(restored.restricted&&restored.markers==layer.markers&&restored.pose(-30).x==4);
     assert(!restored.followShake&&!restored.followSway&&restored.followBreath);
     assert(restored.events.size()==1&&restored.events[0].reveal&&!restored.events[0].keep);
+    assert(!restored.events[0].automatic&&restored.events[0].name=="Manual example");
+    assert(mizer::layerPose(imported,restored,"rage",-30).x==12);
+    assert(mizer::layerPose(imported,restored,"rage",-60).x==8);
+    assert(mizer::layerVisibility(imported,restored,"rage",-30)==false);
     assert(restored.events[0].animation.size()==2&&QFile::exists(store.imagePath(imported,ev.image)));
     assert(restored.trigger==mizer::LayerTrigger::Both&&restored.emotionId=="rage"&&restored.minDb==-30&&restored.maxDb==-10);
     assert(imported.levels[0].label=="Quiet"&&imported.levels[0].idle[0].keepBase);

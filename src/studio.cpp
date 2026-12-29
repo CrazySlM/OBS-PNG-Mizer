@@ -61,7 +61,8 @@ Groups variants(const Model &m){
 }
 void Window::selectSettings(int next){
     if(next<0||next>4)return;
-    section=next;dragLayer=-1;preview->solo.clear();preview->unsetCursor();
+    if(next!=section&&objectList){QSignalBlocker block(objectList);objectList->clearSelection();}
+    section=next;dragLayer=-1;revealLayer.clear();preview->solo.clear();preview->unsetCursor();
     const int page[]={0,0,2,2,1};
     pages->setCurrentIndex(page[section]);
     if(auto *all=findChild<QPushButton*>("clearSolo"))all->setVisible(section==2||section==3);
@@ -72,7 +73,7 @@ void Window::selectSettings(int next){
     }
     inactive->setVisible(section==0||section==2||section==3);
     meter->setVisible(section==0&&meter->property("expanded").toBool());
-    if(section==2||section==3)refreshLayers();
+    if(section==2||section==3){refreshMarks();refreshLayers();}else{allLayerMarks=false;refreshMarks();}
     if(section==0||section==1)refreshEditor();
     updateActivity();
 }
@@ -84,7 +85,7 @@ void Window::changeMode(int next){
     const bool settings=mode==1,plugin=mode==2;
     testLayerButtons.clear();
     if(mode!=0){panel(inspector);panel(gallery);artwork.clear();}
-    preview->solo.clear();preview->compare=false;preview->unsetCursor();dragLayer=-1;
+    revealLayer.clear();preview->solo.clear();preview->compare=false;preview->unsetCursor();dragLayer=-1;
     settingsNav->setVisible(settings);pluginNav->setVisible(plugin);
     pages->setVisible(mode!=0);
     inspector->setVisible(mode==0);gallery->hide();stage->setVisible(!plugin);

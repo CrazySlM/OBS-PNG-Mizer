@@ -292,6 +292,60 @@ int main(){
         simultaneous.step(m,.05);assert(simultaneous.visible()[0].image=="base");
         simultaneous.step(m,.05);assert(simultaneous.visible()[0].image=="second");
     }
+    {
+        Model m;m.id="context";m.levels={{-60,"silent"},{-30,"talk"},{-10,"shout"}};
+        Submodel rage;rage.id="rage";rage.inheritMarkers=false;rage.levels={{-60,"angry"},{-25,"angrytalk"}};
+        m.submodels.push_back(rage);
+        Layer hat;hat.id="hat";hat.image="hat";hat.x=2;hat.poses[-60]={7,8,1,0};hat.poses[-30]={10,20,1,5};
+        setLayerPose(hat,"rage",-25,{99,3,1,10});
+        assert(layerPose(m,hat,"rage",-25).x==99);
+        setLayerPose(hat,"rage",std::nullopt,{42,9,.8,4});
+        assert(hat.contexts.at("rage").poses.empty());
+        assert(layerPose(m,hat,"rage",-25).x==42&&layerPose(m,hat,"rage",-60).x==42);
+        assert(layerPose(m,hat,"",-30).x==10);
+        resetLayerPose(hat,"rage",std::nullopt);
+        assert(layerPose(m,hat,"rage",-25).x==2&&layerPose(m,hat,"rage",-60).x==7);
+        setLayerPose(hat,"rage",-25,{55,0,1,0});
+        resetLayerPose(hat,"rage",-25);assert(layerPose(m,hat,"rage",-25).x==2);
+        resetLayerPose(hat,"",std::nullopt);assert(hat.poses.empty()&&hat.x==7&&layerPose(m,hat,"",-30).x==7);
+        setLayerPose(hat,"",std::nullopt,{17,0,1,0});assert(hat.poses.empty()&&hat.x==17);
+        setLayerVisibility(hat,"rage",std::nullopt,true);
+        setLayerVisibility(hat,"rage",-25,false);
+        m.layers={hat};LayerPlayer p;p.bind({},m);assert(p.visible().empty());
+        p.updateContext(m,"rage",-60);assert(p.visible().size()==1);
+        p.updateContext(m,"rage",-25);assert(p.visible().empty());
+        p.toggle(m,"hat");assert(p.visible().size()==1);
+        p.updateContext(m,"",-60);assert(p.visible().empty());
+        setLayerPose(m.layers[0],"rage",-25,{55,0,1,0});
+        assert(moveMarker(m,&m.submodels[0],1,-20)==1);
+        assert(layerPose(m,m.layers[0],"rage",-20).x==55);
+        assert(layerVisibility(m,m.layers[0],"rage",-20)==false);
+        resetLayerVisibility(m.layers[0],"rage",std::nullopt);
+        assert(!layerVisibility(m,m.layers[0],"rage",-20).has_value());
+    }
+    {
+        Model m;m.id="assets";m.levels={{-60,"silent"},{-30,"talk"}};
+        m.levels[1].variations={"mouth"};Idle idle;idle.image="blink";m.levels[0].idle.push_back(idle);
+        Submodel rage;rage.id="rage";rage.inheritMarkers=false;rage.levels={{-60,"anger"}};m.submodels.push_back(rage);
+        Layer hat;hat.id="hat";hat.image="hat";hat.enabled=true;hat.group="clothes";hat.exclusive=true;
+        Layer spare=hat;spare.id="spare";spare.image="spare";spare.enabled=false;
+        Layer automatic;automatic.id="automatic";automatic.image="auto";automatic.trigger=LayerTrigger::Volume;automatic.minDb=-30;
+        Layer hidden;hidden.id="hidden";hidden.image="hidden";LayerIdle event;event.image="revealed";event.reveal=true;hidden.events={event};
+        m.layers={hat,spare,automatic,hidden};LayerPlayer p;p.bind({},m);
+        auto assets=activeImageFiles(m,"",p);
+        assert(assets.count("silent")&&assets.count("talk")&&assets.count("mouth")&&assets.count("blink"));
+        assert(assets.count("hat")&&assets.count("auto")&&assets.count("revealed")&&!assets.count("spare")&&!assets.count("anger"));
+        p.toggle(m,"spare");assets=activeImageFiles(m,"",p);assert(assets.count("spare")&&!assets.count("hat"));
+        p.updateContext(m,"rage",-60);assets=activeImageFiles(m,"rage",p);assert(assets.count("anger")&&!assets.count("mouth"));
+    }
+    { // A voice-only transition can expire a manual context override.
+        Model m;m.id="reachability";m.levels={{-60,"silent"},{-40,"quiet"},{-20,"loud"}};
+        Layer hat;hat.id="hat";hat.image="hat.png";
+        setLayerVisibility(hat,"",std::nullopt,true);setLayerVisibility(hat,"",-40,false);
+        m.layers={hat};LayerPlayer p;p.bind({},m);p.toggle(m,"hat");assert(p.visible().empty());
+        auto assets=activeImageFiles(m,"",p);assert(assets.count("hat.png"));
+        p.updateContext(m,"",-40);p.updateContext(m,"",-20);assert(!p.visible().empty());
+    }
     std::cout<<"state tests passed\n";
 }
 

@@ -19,4 +19,4 @@ cmake --build capture --target editor-capture --parallel 2
 QT_QPA_PLATFORM=offscreen capture/editor-capture
 ```
 
-Visual artifacts: `editor-2.3.png`, `combinations-2.3.png`, `settings-2.3.png` (names follow the release version). Use anonymous fixture data. Report observed UI regressions with steps, screen size, language, severity and suggested fix; re-test any fixes before release.
+Visual artifacts: `editor-2.4.png`, `combinations-2.4.png`, `settings-2.4.png` (names follow the release version). Use anonymous fixture data. Report observed UI regressions with steps, screen size, language, severity and suggested fix; re-test any fixes before release.
