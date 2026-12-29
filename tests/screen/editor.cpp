@@ -159,7 +159,7 @@ int main(int argc,char **argv){
         auto *strip=window.findChild<QTabBar*>("emotionStrip");
         auto *gallery=window.findChild<QScrollArea*>("gallery");
         auto *inspector=window.findChild<QScrollArea*>("inspector");
-        auto *library=window.findChild<QListWidget*>();
+        auto *library=window.findChild<QListWidget*>("modelLibrary");
         if(!check(tabs&&tabs->count()==3&&lib&&save&&nav&&manage&&strip&&gallery&&inspector&&library,26,"workspace widgets"))return;
         if(!check(tabs->currentIndex()==0&&strip->count()==2&&strip->tabText(0)=="★ Основная модель"&&!manage->isVisible(),16,"single expression strip on test page"))return;
         if(!check(engine.testDb.load()==-30&&!engine.preview().image.isNull(),6,"simulation slider"))return;
