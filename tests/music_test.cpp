@@ -48,5 +48,39 @@ int main(){
     assert(musicScale(stamp,stamp+100000000,3,100)>musicScale(stamp,stamp+100000000,3,0));
     assert(musicScale(stamp,stamp+500000000,15,100)==1.f);
     assert(musicScale(stamp,stamp+22000000,100,100)<=1.15001f);
+    constexpr uint64_t ms=1000000ULL;
+    using D=MusicDirection;
+    const MusicSettings defaults;
+    assert(defaults.motion==MusicMotion::Pulse&&defaults.direction==D::Alternate&&defaults.angle==3&&defaults.pivotX==50&&defaults.pivotY==100);
+    assert(musicMotion(-9)==MusicMotion::Pulse&&musicDirection(99)==D::Alternate);
+    const auto bottom=musicPivot(512,1024,50,100),centre=musicPivot(512,1024,50,50);
+    assert(bottom.x==256.f&&bottom.y==1024.f&&centre.x==256.f&&centre.y==512.f);
+    const auto clamped=musicPivot(512,1024,-10,120);
+    assert(clamped.x==0.f&&clamped.y==1024.f);
+    const auto neck=musicPivot(512,1024,40,25);
+    assert(std::abs(neck.x-204.8f)<.001f&&neck.y==256.f);
+    assert(musicSwayAngle(D::Left,stamp,0,{},stamp+60*ms,5,65)==-5.f);
+    assert(musicSwayAngle(D::Right,stamp,0,{},stamp+60*ms,5,65)==5.f);
+    assert(musicSwayAngle(D::Alternate,stamp,0,{stamp,0,0,0},stamp+60*ms,5,65)==-5.f);
+    assert(musicSwayAngle(D::Alternate,stamp,0,{0,0,stamp,0},stamp+60*ms,5,65)==5.f);
+    assert(musicSwayAngle(D::Left,stamp,0,{},stamp+60*ms,0,65)==0.f);
+    assert(musicSwayAngle(D::Right,stamp,0,{},stamp+60*ms,99,65)==15.f);
+    assert(musicSwayAngle(D::Left,stamp,0,{},stamp+450*ms,15,100)==0.f);
+    assert(musicSwayAngle(D::Left,0,0,{},stamp,15,100)==0.f);
+
+    // Independent envelopes must not jump at either a new opposite beat
+    // or a fast same-side retrigger with the old envelope still active.
+    const uint64_t second=stamp+160*ms,third=second+160*ms;
+    SwayBeats sides{stamp,0,0,0};
+    const auto leftBefore=musicSwayAngle(D::Alternate,stamp,0,sides,second,15,100);
+    sides.right=second;
+    assert(std::abs(musicSwayAngle(D::Alternate,second,stamp,sides,second,15,100)-leftBefore)<.00001f);
+    assert(musicSwayAngle(D::Alternate,second,stamp,sides,second+60*ms,15,100)>0.f);
+    const auto rightBefore=musicSwayAngle(D::Alternate,second,stamp,sides,third,15,100);
+    sides.previousLeft=stamp;sides.left=third;
+    assert(std::abs(musicSwayAngle(D::Alternate,third,second,sides,third,15,100)-rightBefore)<.00001f);
+    assert(musicSwayAngle(D::Alternate,third,second,sides,third+60*ms,15,100)<0.f);
+    for(uint64_t t=third;t<third+500*ms;t+=ms)
+        assert(std::abs(musicSwayAngle(D::Alternate,third,second,sides,t,15,100))<=15.00001f);
     std::cout<<"music tests passed\n";
 }

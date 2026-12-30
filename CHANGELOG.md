@@ -1,5 +1,11 @@
 # Changelog / История изменений
 
+## 2.4.1-beta.2 · Resonance: Pendulum (pre-release)
+
+[Покачивание всей модели в такт музыке / Whole-model musical sway](docs/RELEASE-2.4.1-beta.2.md)
+
+*Название: ChatGPT. Pendulum: маятниковое покачивание под музыку. / Named by ChatGPT for pendulum-like musical sway.*
+
 ## 2.4.1-beta.1 · Resonance (pre-release)
 
 [Реакция всей модели на ритм отдельного источника OBS / Whole-model musical pulse from a separate OBS source](docs/RELEASE-2.4.1-beta.1.md)

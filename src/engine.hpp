@@ -117,7 +117,9 @@ private:
     uint64_t lastMusicPacket=0; // audio callback only
     std::atomic<bool> musicActive{false};
     std::atomic<int> musicStrength{3},musicSensitivity{50},musicSmoothing{65};
-    std::atomic<uint64_t> lastBeat{0},previousBeat{0};
+    std::atomic<int> musicMode{int(MusicMotion::Pulse)},musicSide{int(MusicDirection::Alternate)},musicAngle{3},musicPivotX{50},musicPivotY{100};
+    std::atomic<uint64_t> lastBeat{0},previousBeat{0},lastSwayLeft{0},previousSwayLeft{0},lastSwayRight{0},previousSwayRight{0};
+    bool nextSwayRight=false; // audio callback only, reset before attachment
 };
 }
 

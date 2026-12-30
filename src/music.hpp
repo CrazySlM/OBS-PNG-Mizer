@@ -7,11 +7,21 @@
 #include <string>
 
 namespace mizer {
+enum class MusicMotion : int { Pulse=0, Sway=1 };
+enum class MusicDirection : int { Left=0, Right=1, Alternate=2 };
+inline MusicMotion musicMotion(int value){return value==int(MusicMotion::Sway)?MusicMotion::Sway:MusicMotion::Pulse;}
+inline MusicDirection musicDirection(int value){
+    return value==int(MusicDirection::Left)?MusicDirection::Left:
+           value==int(MusicDirection::Right)?MusicDirection::Right:MusicDirection::Alternate;
+}
 // Settings belong to an OBS source, not a model package.
 struct MusicSettings {
     bool enabled=false;
     std::string source;
     int strength=3, sensitivity=50, smoothing=65;
+    MusicMotion motion=MusicMotion::Pulse;
+    MusicDirection direction=MusicDirection::Alternate;
+    int angle=3, pivotX=50, pivotY=100;
 };
 
 // Lightweight onset detector: two first channels, two one-pole filters,
@@ -63,15 +73,38 @@ private:
     float low[2]{},dc[2]{},energy=0,baseline=0,previous=0;
 };
 
-// A beat expands the whole source around its bottom-centre, then settles.
-// Time-based rather than FPS-dependent. Zero timestamp means no beat.
-inline float musicScale(uint64_t beat,uint64_t now,int strength,int smoothing){
-    if(!beat||now<beat||strength<=0)return 1.f;
+// Time-based envelope. Zero timestamp means no beat. Sway has a gentler
+// attack than scale pulse; both return to rest without an FPS dependency.
+inline double musicEnvelope(uint64_t beat,uint64_t now,int smoothing,double attack){
+    if(!beat||now<beat)return 0.;
     const double ms=double(now-beat)/1000000.;
-    const double attack=22.,release=105.+2.6*std::clamp(smoothing,0,100);
-    if(ms>=attack+release)return 1.f;
+    const double release=105.+2.6*std::clamp(smoothing,0,100);
+    if(ms>=attack+release)return 0.;
     const double t=ms<attack?ms/attack:1.-(ms-attack)/release;
-    const double eased=t*t*(3.-2.*t);
-    return float(1.+std::clamp(strength,0,15)/100.*eased);
+    return t*t*(3.-2.*t);
+}
+inline float musicScale(uint64_t beat,uint64_t now,int strength,int smoothing){
+    return float(1.+std::clamp(strength,0,15)/100.*musicEnvelope(beat,now,smoothing,22.));
+}
+// Positive Z rotation moves the top of the model to the viewer's right
+// (screen coordinates, default pivot at the bottom centre). Opposite envelopes
+// cancel smoothly on rapid alternating beats rather than snapping sides.
+struct MusicPivot {float x=0,y=0;};
+inline MusicPivot musicPivot(float width,float height,int xPercent,int yPercent){
+    return {width*std::clamp(xPercent,0,100)/100.f,height*std::clamp(yPercent,0,100)/100.f};
+}
+struct SwayBeats {uint64_t left=0,previousLeft=0,right=0,previousRight=0;};
+inline float musicSwayAngle(MusicDirection direction,uint64_t beat,uint64_t previous,
+                            SwayBeats sides,uint64_t now,int angle,int smoothing){
+    const auto env=[&](uint64_t t){return musicEnvelope(t,now,smoothing,60.);};
+    const double amplitude=std::clamp(angle,0,15);
+    if(direction==MusicDirection::Alternate){
+        // A side can retrigger before its previous envelope has fully decayed.
+        const double left=std::max(env(sides.left),env(sides.previousLeft));
+        const double right=std::max(env(sides.right),env(sides.previousRight));
+        return float(amplitude*(right-left));
+    }
+    const double magnitude=amplitude*std::max(env(beat),env(previous));
+    return float(direction==MusicDirection::Left?-magnitude:magnitude);
 }
 }

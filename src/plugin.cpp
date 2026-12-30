@@ -32,7 +32,12 @@ void update(void *p,obs_data_t *data){
     o.model=model;o.audio=audio;
     o.music={obs_data_get_bool(data,"music_enabled"),obs_data_get_string(data,"music_source"),
         int(obs_data_get_int(data,"music_strength")),int(obs_data_get_int(data,"music_sensitivity")),
-        int(obs_data_get_int(data,"music_smoothing"))};
+        int(obs_data_get_int(data,"music_smoothing")),
+        musicMotion(int(obs_data_get_int(data,"music_motion"))),
+        musicDirection(int(obs_data_get_int(data,"music_direction"))),
+        int(obs_data_get_int(data,"music_angle")),
+        int(obs_data_get_int(data,"music_pivot_x")),
+        int(obs_data_get_int(data,"music_pivot_y"))};
 }
 void *create(obs_data_t *data,obs_source_t *src){
     auto *s=new Instance;
@@ -52,6 +57,11 @@ void defaults(obs_data_t *data){
     obs_data_set_default_int(data,"music_strength",3);
     obs_data_set_default_int(data,"music_sensitivity",50);
     obs_data_set_default_int(data,"music_smoothing",65);
+    obs_data_set_default_int(data,"music_motion",int(MusicMotion::Pulse));
+    obs_data_set_default_int(data,"music_direction",int(MusicDirection::Alternate));
+    obs_data_set_default_int(data,"music_angle",3);
+    obs_data_set_default_int(data,"music_pivot_x",50);
+    obs_data_set_default_int(data,"music_pivot_y",100);
 }
 obs_properties_t *properties(void*){
     auto *props=obs_properties_create();
@@ -63,14 +73,39 @@ obs_properties_t *properties(void*){
     auto *music=obs_properties_create();
     auto *musicSource=obs_properties_add_list(music,"music_source",T("Источник музыки","Music source").toUtf8().constData(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
     obs_property_list_add_string(musicSource,T("Без звука","None").toUtf8().constData(),"");
+    auto *motion=obs_properties_add_list(music,"music_motion",T("Тип реакции","Motion type").toUtf8().constData(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    obs_property_list_add_int(motion,T("Пульсация","Pulse").toUtf8().constData(),int(MusicMotion::Pulse));
+    obs_property_list_add_int(motion,T("Покачивание","Sway").toUtf8().constData(),int(MusicMotion::Sway));
+    obs_property_set_long_description(motion,T("Изменение масштаба или наклон всей модели в такт музыке.","Scale or tilt the entire model to the music.").toUtf8().constData());
     auto *strength=obs_properties_add_int_slider(music,"music_strength",T("Сила пульсации (%)","Pulse strength (%)").toUtf8().constData(),0,15,1);
     obs_property_set_long_description(strength,T("Максимальное увеличение масштаба всей модели.","Maximum scale increase of the entire model.").toUtf8().constData());
+    auto *angle=obs_properties_add_int_slider(music,"music_angle",T("Угол покачивания (°)","Sway angle (°)").toUtf8().constData(),0,15,1);
+    obs_property_set_long_description(angle,T("Максимальный наклон модели вокруг выбранной точки.","Maximum tilt around the selected pivot.").toUtf8().constData());
+    auto *direction=obs_properties_add_list(music,"music_direction",T("Направление покачивания","Sway direction").toUtf8().constData(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    obs_property_list_add_int(direction,T("Влево","Left").toUtf8().constData(),int(MusicDirection::Left));
+    obs_property_list_add_int(direction,T("Вправо","Right").toUtf8().constData(),int(MusicDirection::Right));
+    obs_property_list_add_int(direction,T("Поочерёдно","Alternate").toUtf8().constData(),int(MusicDirection::Alternate));
+    obs_property_set_long_description(direction,T("Относительно зрителя. Поочерёдно: сторона меняется с каждым ударом.","From the viewer's perspective. Alternate switches sides on each detected beat.").toUtf8().constData());
+    auto *pivotX=obs_properties_add_int_slider(music,"music_pivot_x",T("Точка наклона X (%)","Sway pivot X (%)").toUtf8().constData(),0,100,1);
+    obs_property_set_long_description(pivotX,T("Координата по ширине холста: 0% слева, 50% по центру, 100% справа.","Canvas width: 0% left, 50% centre, 100% right.").toUtf8().constData());
+    auto *pivotY=obs_properties_add_int_slider(music,"music_pivot_y",T("Точка наклона Y (%)","Sway pivot Y (%)").toUtf8().constData(),0,100,1);
+    obs_property_set_long_description(pivotY,T("Координата по высоте холста: 0% сверху, 50% по центру, 100% снизу.","Canvas height: 0% top, 50% centre, 100% bottom.").toUtf8().constData());
+    // OBS invokes the modified callback on initial property application and
+    // when the user changes motion, without changing inactive values.
+    obs_property_set_visible(angle,false);obs_property_set_visible(direction,false);
+    obs_property_set_visible(pivotX,false);obs_property_set_visible(pivotY,false);
+    obs_property_set_modified_callback(motion,[](obs_properties_t *p,obs_property_t*,obs_data_t *data){
+        const bool sway=musicMotion(int(obs_data_get_int(data,"music_motion")))==MusicMotion::Sway;
+        for(const auto *name:{"music_strength","music_angle","music_direction","music_pivot_x","music_pivot_y"})
+            if(auto *field=obs_properties_get(p,name))obs_property_set_visible(field,std::string(name)=="music_strength"?!sway:sway);
+        return true;
+    });
     auto *sensitivity=obs_properties_add_int_slider(music,"music_sensitivity",T("Чувствительность к ритму (%)","Beat sensitivity (%)").toUtf8().constData(),0,100,1);
     obs_property_set_long_description(sensitivity,T("Выше — слабые удары обнаруживаются чаще.","Higher detects quieter onsets more often.").toUtf8().constData());
     auto *smoothing=obs_properties_add_int_slider(music,"music_smoothing",T("Плавность (%)","Smoothing (%)").toUtf8().constData(),0,100,1);
-    obs_property_set_long_description(smoothing,T("Выше — медленнее возвращение к обычному размеру.","Higher gives a slower return to normal size.").toUtf8().constData());
+    obs_property_set_long_description(smoothing,T("Выше — медленнее возвращение в исходное положение.","Higher gives a slower return to the resting pose.").toUtf8().constData());
     auto *group=obs_properties_add_group(props,"music_enabled",T("Реакция на музыку","React to music").toUtf8().constData(),OBS_GROUP_CHECKABLE,music);
-    obs_property_set_long_description(group,T("Пульсация всей модели в такт отдельному источнику. Речь и эмоции не меняются.","Pulses the entire model to a separate audio source. Speech and emotions are unchanged.").toUtf8().constData());
+    obs_property_set_long_description(group,T("Движение всей модели в такт отдельному источнику. Речь и эмоции не меняются.","Moves the entire model to a separate audio source. Speech and emotions are unchanged.").toUtf8().constData());
     struct List{obs_property_t *voice,*music;std::set<std::string> seen;};
     List list{audio,musicSource,{}};
     auto add=[](void *data,obs_source_t *source){

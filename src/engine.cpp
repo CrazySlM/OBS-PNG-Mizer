@@ -77,11 +77,18 @@ void Engine::configureMusic(const MusicSettings &settings){
     musicStrength.store(std::clamp(settings.strength,0,15),std::memory_order_relaxed);
     musicSensitivity.store(std::clamp(settings.sensitivity,0,100),std::memory_order_relaxed);
     musicSmoothing.store(std::clamp(settings.smoothing,0,100),std::memory_order_relaxed);
+    const auto mode=musicMotion(int(settings.motion));
+    musicMode.store(int(mode),std::memory_order_relaxed);
+    musicSide.store(int(musicDirection(int(settings.direction))),std::memory_order_relaxed);
+    musicAngle.store(std::clamp(settings.angle,0,15),std::memory_order_relaxed);
+    musicPivotX.store(std::clamp(settings.pivotX,0,100),std::memory_order_relaxed);
+    musicPivotY.store(std::clamp(settings.pivotY,0,100),std::memory_order_relaxed);
     const bool shown=visible.load(std::memory_order_relaxed)>0;
-    const bool enabled=settings.enabled&&settings.strength>0&&shown&&!settings.source.empty();
+    const bool hasStrength=mode==MusicMotion::Sway?settings.angle>0:settings.strength>0;
+    const bool enabled=settings.enabled&&hasStrength&&shown&&!settings.source.empty();
     if(enabled&&musicSource&&musicId==settings.source&&!obs_source_removed(musicSource)&&obs_source_active(musicSource))return;
     detachMusic();
-    if(!shown){lastBeat.store(0,std::memory_order_relaxed);previousBeat.store(0,std::memory_order_relaxed);}
+    if(!shown){lastBeat.store(0,std::memory_order_relaxed);previousBeat.store(0,std::memory_order_relaxed);lastSwayLeft.store(0,std::memory_order_relaxed);previousSwayLeft.store(0,std::memory_order_relaxed);lastSwayRight.store(0,std::memory_order_relaxed);previousSwayRight.store(0,std::memory_order_relaxed);}
     if(!enabled)return;
     auto *source=obs_get_source_by_uuid(settings.source.c_str());
     if(!source)return;
@@ -96,6 +103,7 @@ void Engine::configureMusic(const MusicSettings &settings){
     musicSampleRate=info.samples_per_sec;musicMuted=false;lastMusicPacket=0;
     musicDetector.reset(musicSampleRate);
     lastBeat.store(0,std::memory_order_relaxed);previousBeat.store(0,std::memory_order_relaxed);
+    lastSwayLeft.store(0,std::memory_order_relaxed);previousSwayLeft.store(0,std::memory_order_relaxed);lastSwayRight.store(0,std::memory_order_relaxed);previousSwayRight.store(0,std::memory_order_relaxed);nextSwayRight=false;
     musicSource=source;musicId=settings.source;
     musicActive.store(true,std::memory_order_release);
     obs_source_add_audio_capture_callback(source,musicAudio,this);
@@ -113,6 +121,11 @@ void Engine::musicAudio(void *p,obs_source_t*,const struct audio_data *data,bool
     const auto *right=self.musicChannels>1?reinterpret_cast<const float*>(data->data[1]):nullptr;
     if(self.musicDetector.process(left,right,data->frames,self.musicSensitivity.load(std::memory_order_relaxed))){
         self.previousBeat.store(self.lastBeat.load(std::memory_order_relaxed),std::memory_order_relaxed);
+        auto &side=self.nextSwayRight?self.lastSwayRight:self.lastSwayLeft;
+        auto &older=self.nextSwayRight?self.previousSwayRight:self.previousSwayLeft;
+        older.store(side.load(std::memory_order_relaxed),std::memory_order_relaxed);
+        side.store(now,std::memory_order_relaxed);
+        self.nextSwayRight=!self.nextSwayRight;
         self.lastBeat.store(now,std::memory_order_release);
     }
 }
@@ -492,14 +505,30 @@ void Engine::render(gs_effect_t *effect){
     auto beat=lastBeat.load(std::memory_order_acquire);
     if(beat){
         const auto now=os_gettime_ns();
-        const int strength=musicStrength.load(std::memory_order_relaxed),smoothing=musicSmoothing.load(std::memory_order_relaxed);
-        const float pulse=std::max(musicScale(beat,now,strength,smoothing),musicScale(previousBeat.load(std::memory_order_relaxed),now,strength,smoothing));
-        if(now>=beat&&now-beat>400000000ULL)lastBeat.compare_exchange_strong(beat,0,std::memory_order_relaxed);
-        if(pulse!=1.f){
-            gs_matrix_translate3f(w/2,h,0);
-            gs_matrix_scale3f(pulse,pulse,1);
-            gs_matrix_translate3f(-w/2,-h,0);
+        const int smoothing=musicSmoothing.load(std::memory_order_relaxed);
+        const auto previous=previousBeat.load(std::memory_order_relaxed);
+        if(musicMotion(musicMode.load(std::memory_order_relaxed))==MusicMotion::Sway){
+            const auto direction=musicDirection(musicSide.load(std::memory_order_relaxed));
+            const SwayBeats sides{lastSwayLeft.load(std::memory_order_relaxed),previousSwayLeft.load(std::memory_order_relaxed),
+                lastSwayRight.load(std::memory_order_relaxed),previousSwayRight.load(std::memory_order_relaxed)};
+            const float angle=musicSwayAngle(direction,beat,previous,sides,now,musicAngle.load(std::memory_order_relaxed),smoothing);
+            if(angle!=0.f){
+                const auto pivot=musicPivot(w,h,musicPivotX.load(std::memory_order_relaxed),musicPivotY.load(std::memory_order_relaxed));
+                gs_matrix_translate3f(pivot.x,pivot.y,0);
+                gs_matrix_rotaa4f(0,0,1,float(angle*3.141592653589793/180));
+                gs_matrix_translate3f(-pivot.x,-pivot.y,0);
+            }
+        }else{
+            const int strength=musicStrength.load(std::memory_order_relaxed);
+            const float pulse=std::max(musicScale(beat,now,strength,smoothing),musicScale(previous,now,strength,smoothing));
+            if(pulse!=1.f){
+                gs_matrix_translate3f(w/2,h,0);
+                gs_matrix_scale3f(pulse,pulse,1);
+                gs_matrix_translate3f(-w/2,-h,0);
+            }
         }
+        // Longest music envelope is 425 ms (sway, maximum smoothing).
+        if(now>=beat&&now-beat>450000000ULL)lastBeat.compare_exchange_strong(beat,0,std::memory_order_relaxed);
     }
     auto motion=[&](bool shake,bool breath,bool sway){
         gs_matrix_translate3f(float(w/2+(shake?frame.dx:0)),float(h+(shake?frame.dy:0)),0);
