@@ -625,6 +625,7 @@ void Window::refreshOutputs(){
     auto all=outputs.snapshot();
     for(auto &t:all){
         t.player->reconnectAudio();
+        t.player->configureMusic(t.music);
 #ifndef MIZER_CAPTURE
         if(auto *src=obs_get_source_by_uuid(t.uuid.c_str())){
             t.name=QString::fromUtf8(obs_source_get_name(src));obs_source_release(src);

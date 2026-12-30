@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "state.hpp"
+#include "music.hpp"
 #include <obs-module.h>
 #include <QImage>
 #include <QString>
@@ -33,6 +34,7 @@ public:
     void resetPreviewTests();
     void releasePreviewTextures();
     void reconnectAudio(); // GUI thread
+    void configureMusic(const MusicSettings &settings); // GUI thread
     void tick(float seconds);
     void render(gs_effect_t *effect);
     Preview preview(const std::string &solo={});
@@ -68,6 +70,8 @@ private:
     struct Texture { std::shared_ptr<gs_texture_t> gpu; QImage preview; QRect bounds; };
     static Decoded decode(Request request);
     static void volume(void*,const float*,const float*,const float*);
+    static void musicAudio(void*,obs_source_t*,const struct audio_data*,bool);
+    void detachMusic();
     void clearTextures(std::map<std::string,Texture>&);
     void startDecode();
     void processLoad();
@@ -105,6 +109,15 @@ private:
     std::atomic<uint64_t> dimensions{(uint64_t(512)<<32)|512};
     std::atomic<float> peak{-60};
     std::atomic<uint64_t> lastAudio{0};
+    obs_source_t *musicSource=nullptr; // strong reference until callback removed
+    std::string musicId;
+    BeatDetector musicDetector;
+    unsigned musicChannels=1,musicSampleRate=48000;
+    bool musicMuted=false;
+    uint64_t lastMusicPacket=0; // audio callback only
+    std::atomic<bool> musicActive{false};
+    std::atomic<int> musicStrength{3},musicSensitivity{50},musicSmoothing{65};
+    std::atomic<uint64_t> lastBeat{0},previousBeat{0};
 };
 }
 

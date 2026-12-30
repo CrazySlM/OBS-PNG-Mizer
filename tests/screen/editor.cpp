@@ -43,6 +43,7 @@ void Engine::setModel(Model m,QString dir){
     layerPlayer.bind(current.model,m);current={m,dir,1};selection.validate(current.model);
 }
 void Engine::reconnectAudio(){}
+void Engine::configureMusic(const MusicSettings&){}
 void Engine::releasePreviewTextures(){}
 void Engine::clearEmotion(){selection.clear();}
 void Engine::triggerEmotion(const std::string&modelId,const std::string&id){if(modelId==current.model.id)selection.toggle(id);}

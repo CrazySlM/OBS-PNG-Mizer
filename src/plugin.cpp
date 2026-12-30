@@ -28,7 +28,11 @@ void update(void *p,obs_data_t *data){
     std::string model=obs_data_get_string(data,"model"),audio=obs_data_get_string(data,"audio");
     std::lock_guard guard(outputs.lock);
     if(model.empty())model=outputs.legacyModel;
-    o.model=model;o.audio=audio;o.pending=true;
+    if(o.model!=model||o.audio!=audio)o.pending=true;
+    o.model=model;o.audio=audio;
+    o.music={obs_data_get_bool(data,"music_enabled"),obs_data_get_string(data,"music_source"),
+        int(obs_data_get_int(data,"music_strength")),int(obs_data_get_int(data,"music_sensitivity")),
+        int(obs_data_get_int(data,"music_smoothing"))};
 }
 void *create(obs_data_t *data,obs_source_t *src){
     auto *s=new Instance;
@@ -42,20 +46,41 @@ void *create(obs_data_t *data,obs_source_t *src){
     {std::lock_guard guard(outputs.lock);outputs.sources.push_back(s->out);}
     return s;
 }
+void defaults(obs_data_t *data){
+    obs_data_set_default_bool(data,"music_enabled",false);
+    obs_data_set_default_string(data,"music_source","");
+    obs_data_set_default_int(data,"music_strength",3);
+    obs_data_set_default_int(data,"music_sensitivity",50);
+    obs_data_set_default_int(data,"music_smoothing",65);
+}
 obs_properties_t *properties(void*){
     auto *props=obs_properties_create();
     auto *models=obs_properties_add_list(props,"model",T("Модель","Model").toUtf8().constData(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
     {std::lock_guard guard(outputs.lock);
      for(auto &[id,label]:outputs.library)obs_property_list_add_string(models,label.c_str(),id.c_str());}
-    auto *audio=obs_properties_add_list(props,"audio",T("Источник звука","Audio source").toUtf8().constData(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+    auto *audio=obs_properties_add_list(props,"audio",T("Источник голоса","Voice source").toUtf8().constData(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
     obs_property_list_add_string(audio,T("Без звука","None").toUtf8().constData(),"");
-    struct List{obs_property_t *property;std::set<std::string> seen;};
-    List list{audio,{}};
+    auto *music=obs_properties_create();
+    auto *musicSource=obs_properties_add_list(music,"music_source",T("Источник музыки","Music source").toUtf8().constData(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+    obs_property_list_add_string(musicSource,T("Без звука","None").toUtf8().constData(),"");
+    auto *strength=obs_properties_add_int_slider(music,"music_strength",T("Сила пульсации (%)","Pulse strength (%)").toUtf8().constData(),0,15,1);
+    obs_property_set_long_description(strength,T("Максимальное увеличение масштаба всей модели.","Maximum scale increase of the entire model.").toUtf8().constData());
+    auto *sensitivity=obs_properties_add_int_slider(music,"music_sensitivity",T("Чувствительность к ритму (%)","Beat sensitivity (%)").toUtf8().constData(),0,100,1);
+    obs_property_set_long_description(sensitivity,T("Выше — слабые удары обнаруживаются чаще.","Higher detects quieter onsets more often.").toUtf8().constData());
+    auto *smoothing=obs_properties_add_int_slider(music,"music_smoothing",T("Плавность (%)","Smoothing (%)").toUtf8().constData(),0,100,1);
+    obs_property_set_long_description(smoothing,T("Выше — медленнее возвращение к обычному размеру.","Higher gives a slower return to normal size.").toUtf8().constData());
+    auto *group=obs_properties_add_group(props,"music_enabled",T("Реакция на музыку","React to music").toUtf8().constData(),OBS_GROUP_CHECKABLE,music);
+    obs_property_set_long_description(group,T("Пульсация всей модели в такт отдельному источнику. Речь и эмоции не меняются.","Pulses the entire model to a separate audio source. Speech and emotions are unchanged.").toUtf8().constData());
+    struct List{obs_property_t *voice,*music;std::set<std::string> seen;};
+    List list{audio,musicSource,{}};
     auto add=[](void *data,obs_source_t *source){
         auto &l=*static_cast<List*>(data);
         if(obs_source_get_output_flags(source)&OBS_SOURCE_AUDIO){
             auto id=obs_source_get_uuid(source);
-            if(id&&l.seen.insert(id).second)obs_property_list_add_string(l.property,obs_source_get_name(source),id);
+            if(id&&l.seen.insert(id).second){
+                obs_property_list_add_string(l.voice,obs_source_get_name(source),id);
+                obs_property_list_add_string(l.music,obs_source_get_name(source),id);
+            }
         }
         return true;
     };
@@ -80,11 +105,11 @@ bool obs_module_load(){
     obs_source_info info{};
     info.id="obs_png_mizer";info.type=OBS_SOURCE_TYPE_INPUT;info.output_flags=OBS_SOURCE_VIDEO|OBS_SOURCE_SRGB;
     info.get_name=name;info.create=create;info.destroy=destroy;info.show=show;info.hide=hide;
-    info.get_properties=properties;info.update=update;
+    info.get_properties=properties;info.get_defaults=defaults;info.update=update;
     info.video_tick=[](void *p,float dt){static_cast<Instance*>(p)->engine->tick(dt);};
     info.get_width=width;info.get_height=height;info.video_render=render;
     obs_register_source(&info);obs_add_tick_callback(tick,engine.get());
-    blog(LOG_INFO,"[OBS-PNG-Mizer] 2.2.0 loaded");
+    blog(LOG_INFO,"[OBS-PNG-Mizer] " MIZER_VERSION " loaded");
     return true;
 }
 void obs_module_post_load(){

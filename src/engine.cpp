@@ -26,6 +26,7 @@ Engine::Engine(){
 }
 Engine::~Engine(){
     // Сначала останавливаем аудио и декодирование, затем освобождаем GPU.
+    detachMusic();
     if(meter){obs_volmeter_remove_callback(meter,volume,this);obs_volmeter_detach_source(meter);obs_volmeter_destroy(meter);}
     if(audio)obs_weak_source_release(audio);
     if(worker.valid())worker.wait();
@@ -63,6 +64,57 @@ void Engine::reconnectAudio(){
     {std::lock_guard guard(mutex);uuid=requested.model.audioUuid;}
     if(visible.load()<=0&&!previewOpen.load())uuid.clear();
     attach(uuid);
+}
+void Engine::detachMusic(){
+    musicActive.store(false,std::memory_order_release);
+    if(musicSource){
+        obs_source_remove_audio_capture_callback(musicSource,musicAudio,this);
+        obs_source_release(musicSource);musicSource=nullptr;
+    }
+    musicId.clear();
+}
+void Engine::configureMusic(const MusicSettings &settings){
+    musicStrength.store(std::clamp(settings.strength,0,15),std::memory_order_relaxed);
+    musicSensitivity.store(std::clamp(settings.sensitivity,0,100),std::memory_order_relaxed);
+    musicSmoothing.store(std::clamp(settings.smoothing,0,100),std::memory_order_relaxed);
+    const bool shown=visible.load(std::memory_order_relaxed)>0;
+    const bool enabled=settings.enabled&&settings.strength>0&&shown&&!settings.source.empty();
+    if(enabled&&musicSource&&musicId==settings.source&&!obs_source_removed(musicSource)&&obs_source_active(musicSource))return;
+    detachMusic();
+    if(!shown){lastBeat.store(0,std::memory_order_relaxed);previousBeat.store(0,std::memory_order_relaxed);}
+    if(!enabled)return;
+    auto *source=obs_get_source_by_uuid(settings.source.c_str());
+    if(!source)return;
+    // A source removed from its last scene becomes inactive even when it
+    // is still referenced. Never retain an inactive source or its device.
+    if(obs_source_removed(source)||!obs_source_active(source)||!(obs_source_get_output_flags(source)&OBS_SOURCE_AUDIO)){
+        obs_source_release(source);return;
+    }
+    struct obs_audio_info info{};
+    if(!obs_get_audio_info(&info)){obs_source_release(source);return;}
+    musicChannels=get_audio_channels(info.speakers);
+    musicSampleRate=info.samples_per_sec;musicMuted=false;lastMusicPacket=0;
+    musicDetector.reset(musicSampleRate);
+    lastBeat.store(0,std::memory_order_relaxed);previousBeat.store(0,std::memory_order_relaxed);
+    musicSource=source;musicId=settings.source;
+    musicActive.store(true,std::memory_order_release);
+    obs_source_add_audio_capture_callback(source,musicAudio,this);
+}
+void Engine::musicAudio(void *p,obs_source_t*,const struct audio_data *data,bool muted){
+    auto &self=*static_cast<Engine*>(p);
+    if(!self.musicActive.load(std::memory_order_acquire)||self.visible.load(std::memory_order_relaxed)<=0)return;
+    if(muted){if(!self.musicMuted)self.musicDetector.reset(self.musicSampleRate);self.musicMuted=true;return;}
+    self.musicMuted=false;
+    if(!data||!data->data[0])return;
+    const auto now=os_gettime_ns();
+    if(self.lastMusicPacket&&now-self.lastMusicPacket>500000000ULL)self.musicDetector.reset(self.musicSampleRate);
+    self.lastMusicPacket=now;
+    const auto *left=reinterpret_cast<const float*>(data->data[0]);
+    const auto *right=self.musicChannels>1?reinterpret_cast<const float*>(data->data[1]):nullptr;
+    if(self.musicDetector.process(left,right,data->frames,self.musicSensitivity.load(std::memory_order_relaxed))){
+        self.previousBeat.store(self.lastBeat.load(std::memory_order_relaxed),std::memory_order_relaxed);
+        self.lastBeat.store(now,std::memory_order_release);
+    }
 }
 void Engine::refreshProfile(){
     profile=resolveProfile(current.model,selection.active());
@@ -435,6 +487,20 @@ void Engine::render(gs_effect_t *effect){
     gs_enable_framebuffer_srgb(true);gs_blend_state_push();gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);
     gs_matrix_push();
     const float w=float(current.model.width),h=float(current.model.height);
+    // Shared outer transform includes base, all layers and IDLE overlays,
+    // irrespective of their independent breathing/shake/sway flags.
+    auto beat=lastBeat.load(std::memory_order_acquire);
+    if(beat){
+        const auto now=os_gettime_ns();
+        const int strength=musicStrength.load(std::memory_order_relaxed),smoothing=musicSmoothing.load(std::memory_order_relaxed);
+        const float pulse=std::max(musicScale(beat,now,strength,smoothing),musicScale(previousBeat.load(std::memory_order_relaxed),now,strength,smoothing));
+        if(now>=beat&&now-beat>400000000ULL)lastBeat.compare_exchange_strong(beat,0,std::memory_order_relaxed);
+        if(pulse!=1.f){
+            gs_matrix_translate3f(w/2,h,0);
+            gs_matrix_scale3f(pulse,pulse,1);
+            gs_matrix_translate3f(-w/2,-h,0);
+        }
+    }
     auto motion=[&](bool shake,bool breath,bool sway){
         gs_matrix_translate3f(float(w/2+(shake?frame.dx:0)),float(h+(shake?frame.dy:0)),0);
         if(sway&&frame.angle!=0)gs_matrix_rotaa4f(0,0,1,float(frame.angle*3.141592653589793/180));

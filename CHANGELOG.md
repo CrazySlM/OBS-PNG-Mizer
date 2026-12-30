@@ -1,5 +1,11 @@
 # Changelog / История изменений
 
+## 2.4.1-beta.1 · Resonance (pre-release)
+
+[Реакция всей модели на ритм отдельного источника OBS / Whole-model musical pulse from a separate OBS source](docs/RELEASE-2.4.1-beta.1.md)
+
+*Название: ChatGPT. Resonance: модель визуально резонирует с музыкой. / Named by ChatGPT for the visual resonance with music.*
+
 ## 2.4.0 · Context Shift
 
 [Контекстное редактирование и выборочная загрузка текстур / Contextual editing and selective texture loading](docs/RELEASE-2.4.0.md)

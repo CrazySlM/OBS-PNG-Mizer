@@ -8,11 +8,13 @@ struct Output {
     std::string uuid,model,audio;
     QString name;
     bool pending=true;
+    MusicSettings music;
 };
 struct Target {
     std::shared_ptr<Engine> player;
     std::string uuid,model,audio;
     QString name;
+    MusicSettings music;
 };
 // Source callbacks never access Qt widgets. Snapshot under lock and call OBS after unlocking.
 struct Outputs {
@@ -27,7 +29,7 @@ struct Outputs {
             if(targeted&&!selected.empty()&&selected!=s->uuid)continue;
             if(pendingOnly&&!s->pending)continue;
             if(pendingOnly)s->pending=false;
-            result.push_back({s->player,s->uuid,s->model,s->audio,s->name});
+            result.push_back({s->player,s->uuid,s->model,s->audio,s->name,s->music});
         }
         return result;
     }
