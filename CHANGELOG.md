@@ -1,5 +1,11 @@
 # Changelog / История изменений
 
+## 2.4.1-beta.3 · Resonance: Phase Lock (pre-release)
+
+[Предсказание музыкального ритма / Predictive beat synchronization](docs/RELEASE-2.4.1-beta.3.md)
+
+*Название: ChatGPT. Phase Lock: движение подстраивается под фазу распознанного ритма. / Named by ChatGPT for motion synchronized to the detected beat phase.*
+
 ## 2.4.1-beta.2 · Resonance: Pendulum (pre-release)
 
 [Покачивание всей модели в такт музыке / Whole-model musical sway](docs/RELEASE-2.4.1-beta.2.md)

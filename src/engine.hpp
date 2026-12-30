@@ -72,6 +72,7 @@ private:
     static void volume(void*,const float*,const float*,const float*);
     static void musicAudio(void*,obs_source_t*,const struct audio_data*,bool);
     void detachMusic();
+    void resetMusicTracking();
     void clearTextures(std::map<std::string,Texture>&);
     void startDecode();
     void processLoad();
@@ -112,6 +113,7 @@ private:
     obs_source_t *musicSource=nullptr; // strong reference until callback removed
     std::string musicId;
     BeatDetector musicDetector;
+    RhythmSync musicRhythm;
     unsigned musicChannels=1,musicSampleRate=48000;
     bool musicMuted=false;
     uint64_t lastMusicPacket=0; // audio callback only

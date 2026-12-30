@@ -70,8 +70,15 @@ void Engine::detachMusic(){
     if(musicSource){
         obs_source_remove_audio_capture_callback(musicSource,musicAudio,this);
         obs_source_release(musicSource);musicSource=nullptr;
+        resetMusicTracking();
     }
     musicId.clear();
+}
+void Engine::resetMusicTracking(){
+    musicDetector.reset(musicSampleRate);musicRhythm.reset();lastMusicPacket=0;
+    lastBeat.store(0,std::memory_order_release);previousBeat.store(0,std::memory_order_relaxed);
+    lastSwayLeft.store(0,std::memory_order_relaxed);previousSwayLeft.store(0,std::memory_order_relaxed);
+    lastSwayRight.store(0,std::memory_order_relaxed);previousSwayRight.store(0,std::memory_order_relaxed);nextSwayRight=false;
 }
 void Engine::configureMusic(const MusicSettings &settings){
     musicStrength.store(std::clamp(settings.strength,0,15),std::memory_order_relaxed);
@@ -88,7 +95,6 @@ void Engine::configureMusic(const MusicSettings &settings){
     const bool enabled=settings.enabled&&hasStrength&&shown&&!settings.source.empty();
     if(enabled&&musicSource&&musicId==settings.source&&!obs_source_removed(musicSource)&&obs_source_active(musicSource))return;
     detachMusic();
-    if(!shown){lastBeat.store(0,std::memory_order_relaxed);previousBeat.store(0,std::memory_order_relaxed);lastSwayLeft.store(0,std::memory_order_relaxed);previousSwayLeft.store(0,std::memory_order_relaxed);lastSwayRight.store(0,std::memory_order_relaxed);previousSwayRight.store(0,std::memory_order_relaxed);}
     if(!enabled)return;
     auto *source=obs_get_source_by_uuid(settings.source.c_str());
     if(!source)return;
@@ -100,10 +106,8 @@ void Engine::configureMusic(const MusicSettings &settings){
     struct obs_audio_info info{};
     if(!obs_get_audio_info(&info)){obs_source_release(source);return;}
     musicChannels=get_audio_channels(info.speakers);
-    musicSampleRate=info.samples_per_sec;musicMuted=false;lastMusicPacket=0;
-    musicDetector.reset(musicSampleRate);
-    lastBeat.store(0,std::memory_order_relaxed);previousBeat.store(0,std::memory_order_relaxed);
-    lastSwayLeft.store(0,std::memory_order_relaxed);previousSwayLeft.store(0,std::memory_order_relaxed);lastSwayRight.store(0,std::memory_order_relaxed);previousSwayRight.store(0,std::memory_order_relaxed);nextSwayRight=false;
+    musicSampleRate=std::max(8000u,info.samples_per_sec);musicMuted=false;
+    resetMusicTracking();
     musicSource=source;musicId=settings.source;
     musicActive.store(true,std::memory_order_release);
     obs_source_add_audio_capture_callback(source,musicAudio,this);
@@ -111,22 +115,29 @@ void Engine::configureMusic(const MusicSettings &settings){
 void Engine::musicAudio(void *p,obs_source_t*,const struct audio_data *data,bool muted){
     auto &self=*static_cast<Engine*>(p);
     if(!self.musicActive.load(std::memory_order_acquire)||self.visible.load(std::memory_order_relaxed)<=0)return;
-    if(muted){if(!self.musicMuted)self.musicDetector.reset(self.musicSampleRate);self.musicMuted=true;return;}
+    if(muted){if(!self.musicMuted)self.resetMusicTracking();self.musicMuted=true;return;}
     self.musicMuted=false;
     if(!data||!data->data[0])return;
     const auto now=os_gettime_ns();
-    if(self.lastMusicPacket&&now-self.lastMusicPacket>500000000ULL)self.musicDetector.reset(self.musicSampleRate);
+    if(self.lastMusicPacket&&now-self.lastMusicPacket>500000000ULL)self.resetMusicTracking();
     self.lastMusicPacket=now;
     const auto *left=reinterpret_cast<const float*>(data->data[0]);
     const auto *right=self.musicChannels>1?reinterpret_cast<const float*>(data->data[1]):nullptr;
+    uint64_t onset=0;
     if(self.musicDetector.process(left,right,data->frames,self.musicSensitivity.load(std::memory_order_relaxed))){
+        const auto age=uint64_t(self.musicDetector.framesAfterBeat(data->frames))*1000000000ULL/self.musicSampleRate;
+        onset=now>age?now-age:now;
+    }
+    const auto motion=musicMotion(self.musicMode.load(std::memory_order_relaxed));
+    const auto start=self.musicRhythm.update(now,onset,self.musicDetector.lastPeakPower(),musicAttackMs(motion));
+    if(start){
         self.previousBeat.store(self.lastBeat.load(std::memory_order_relaxed),std::memory_order_relaxed);
         auto &side=self.nextSwayRight?self.lastSwayRight:self.lastSwayLeft;
         auto &older=self.nextSwayRight?self.previousSwayRight:self.previousSwayLeft;
         older.store(side.load(std::memory_order_relaxed),std::memory_order_relaxed);
-        side.store(now,std::memory_order_relaxed);
+        side.store(start,std::memory_order_relaxed);
         self.nextSwayRight=!self.nextSwayRight;
-        self.lastBeat.store(now,std::memory_order_release);
+        self.lastBeat.store(start,std::memory_order_release);
     }
 }
 void Engine::refreshProfile(){

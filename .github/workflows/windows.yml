@@ -147,11 +147,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item docs/INSTALL.md package/INSTALL.md
           Copy-Item docs/INSTALL.en.md package/INSTALL.en.md
-          Compress-Archive -Path package/* -DestinationPath OBS-PNG-Mizer-v2.4.1-beta.2-obs-${{ matrix.obs }}-windows-x64.zip
+          Compress-Archive -Path package/* -DestinationPath OBS-PNG-Mizer-v2.4.1-beta.3-obs-${{ matrix.obs }}-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: OBS-PNG-Mizer-v2.4.1-beta.2-obs-${{ matrix.obs }}-windows-x64
-          path: OBS-PNG-Mizer-v2.4.1-beta.2-obs-${{ matrix.obs }}-windows-x64.zip
+          name: OBS-PNG-Mizer-v2.4.1-beta.3-obs-${{ matrix.obs }}-windows-x64
+          path: OBS-PNG-Mizer-v2.4.1-beta.3-obs-${{ matrix.obs }}-windows-x64.zip
           if-no-files-found: error
   publish-beta241:
     # Publish the opt-in beta only after the Windows matrix succeeds.
@@ -166,7 +166,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: OBS-PNG-Mizer-v2.4.1-beta.2-obs-33.0.3-windows-x64
+          name: OBS-PNG-Mizer-v2.4.1-beta.3-obs-33.0.3-windows-x64
           path: dist
       - name: Validate package and publish release
         env:
@@ -174,7 +174,7 @@ jobs:
         run: |
           python - <<'PY'
           import struct, zipfile
-          with zipfile.ZipFile("dist/OBS-PNG-Mizer-v2.4.1-beta.2-obs-33.0.3-windows-x64.zip") as package:
+          with zipfile.ZipFile("dist/OBS-PNG-Mizer-v2.4.1-beta.3-obs-33.0.3-windows-x64.zip") as package:
               assert package.testzip() is None
               dll = package.read("obs-plugins/64bit/obs-png-mizer.dll")
               offset = struct.unpack_from("<I", dll, 60)[0]
@@ -182,13 +182,13 @@ jobs:
               assert struct.unpack_from("<H", dll, offset+4)[0] == 0x8664
               assert "source.zip" in package.namelist()
           PY
-          if gh release view v2.4.1-beta.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view v2.4.1-beta.3 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; not overwriting published artifacts."
           else
-            gh release create v2.4.1-beta.2 dist/OBS-PNG-Mizer-v2.4.1-beta.2-obs-33.0.3-windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "OBS-PNG-Mizer v2.4.1-beta.2 · Resonance: Pendulum" --notes-file docs/RELEASE-2.4.1-beta.2.md
+            gh release create v2.4.1-beta.3 dist/OBS-PNG-Mizer-v2.4.1-beta.3-obs-33.0.3-windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "OBS-PNG-Mizer v2.4.1-beta.3 · Resonance: Phase Lock" --notes-file docs/RELEASE-2.4.1-beta.3.md
           fi
-          gh release view v2.4.1-beta.2 --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,tagName,assets | tee release.json
-          python -c 'import json; r=json.load(open("release.json")); assert r["isPrerelease"] and r["tagName"]=="v2.4.1-beta.2" and r["assets"]'
+          gh release view v2.4.1-beta.3 --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,tagName,assets | tee release.json
+          python -c 'import json; r=json.load(open("release.json")); assert r["isPrerelease"] and r["tagName"]=="v2.4.1-beta.3" and r["assets"]'
 
   verify-update:
     needs: publish-beta241
@@ -211,7 +211,7 @@ jobs:
           $qt = Get-ChildItem obs-sdk-source/.deps -Filter Qt6Config.cmake -Recurse | Select-Object -First 1
           $env:PATH = "$($qt.Directory.Parent.Parent.Parent.FullName)/bin;$env:PATH"
           for ($i=0; $i -lt 5; $i++) {
-            & ./mizer-update-live.exe 2.4.0 v2.4.1-beta.2 preview
+            & ./mizer-update-live.exe 2.4.0 v2.4.1-beta.3 preview
             if ($LASTEXITCODE -eq 0) { exit 0 }
             Start-Sleep -Seconds 15
           }
