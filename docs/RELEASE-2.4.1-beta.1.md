@@ -4,7 +4,7 @@
 
 ## Музыкальная пульсация
 
-- В свойствах источника OBS-PNG-Mizer включите «Реакция на музыку», выберите второй источник звука и настройте силу (0–15%), чувствительность к ритму и плавность. По умолчанию эффект выключен.
+- В свойствах источника OBS-PNG-Mizer включите «Реакция на музыку», выберите второй источник звука и настройте силу (0–15%), чувствительность к ритму и плавность. По умолчанию эффект выключен. Музыкальный источник должен быть активен в OBS.
 - Лёгкий детектор ритмических ударов анализирует резкие изменения энергии с акцентом на низкие частоты; модель плавно пульсирует целиком, включая её аксессуары, части и IDLE. Это не BPM-трекер: результат зависит от композиции и настроек.
 - Настройки хранятся в конкретном источнике OBS. Микрофон, артикуляция, эмоции, анимации и формат .pngmizer не изменяются.
 - При отключении или отсутствии сигнала пульсация затухает. Дополнительные текстуры не создаются; анализ не ведётся, когда эффект выключен или источник модели скрыт.
@@ -14,7 +14,7 @@
 
 ## English
 
-- In OBS-PNG-Mizer source properties, enable **React to music**, select a separate audio source and adjust pulse strength (0–15%), beat sensitivity and smoothing. Off by default.
+- In OBS-PNG-Mizer source properties, enable **React to music**, select a separate audio source and adjust pulse strength (0–15%), beat sensitivity and smoothing. Off by default. The selected music source must be active in OBS.
 - Lightweight bass-weighted onset detection drives a shared, smooth scale pulse for the entire model, including its parts, accessories and IDLE overlays. It is not a tempo/BPM tracker; results depend on the music and sensitivity.
 - Settings are per OBS source. Voice/lip sync, expressions, animations and model package schema are unchanged.
 - The pulse settles when disabled or when audio stops. No additional textures are created. No analysis while the effect is disabled or the model source is hidden.

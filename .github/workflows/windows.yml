@@ -12,41 +12,6 @@ concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  compatibility-targets:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.targets.outputs.matrix }}
-    steps:
-      - name: Select baseline, previous stable and new OBS releases
-        id: targets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python - <<'PY'
-          import json, os, re, subprocess
-          baseline = "33.0.3"
-          older = "32.2.2"
-          targets = [{"obs": baseline, "experimental": False}, {"obs": older, "experimental": False}]
-          seen = {baseline, older}
-          releases = json.loads(subprocess.check_output(
-              ["gh", "api", "repos/obsproject/obs-studio/releases?per_page=50"], text=True))
-          def version(tag):
-              m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-(?:beta|rc)\d+)?", tag)
-              return tuple(map(int, m.groups())) if m else (-1, -1, -1)
-          stable = next((r for r in releases if not r["draft"] and not r["prerelease"]
-                         and version(r["tag_name"])[0] >= 0), None)
-          latest = stable["tag_name"] if stable else baseline
-          if latest not in seen:
-              targets.append({"obs": latest, "experimental": False})
-              seen.add(latest)
-          preview = next((r for r in releases if not r["draft"] and r["prerelease"]
-                          and version(r["tag_name"]) > version(latest)), None)
-          if preview and preview["tag_name"] not in seen:
-              targets.append({"obs": preview["tag_name"], "experimental": True})
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              print("matrix=" + json.dumps({"include": targets}, separators=(",", ":")), file=output)
-          print(targets)
-          PY
   core-tests:
     runs-on: ubuntu-latest
     steps:
@@ -73,10 +38,18 @@ jobs:
             qa-*-context.png
           if-no-files-found: error
   windows:
-    needs: [core-tests, compatibility-targets]
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.compatibility-targets.outputs.matrix) }}
+      # Pin the exact currently supported SDKs for this beta, so Windows
+      # builds run in parallel with the Linux tests rather than waiting on them.
+      matrix:
+        include:
+          - obs: "33.0.3"
+            experimental: false
+          - obs: "32.2.2"
+            experimental: false
+          - obs: "33.1.0"
+            experimental: false
     name: Windows / OBS ${{ matrix.obs }}
     continue-on-error: ${{ matrix.experimental }}
     runs-on: windows-2025
@@ -156,7 +129,7 @@ jobs:
   publish-beta241:
     # Publish the opt-in beta only after the Windows matrix succeeds.
     if: github.event_name == 'push' && github.ref == 'refs/heads/beta/resonance'
-    needs: windows
+    needs: [core-tests, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
