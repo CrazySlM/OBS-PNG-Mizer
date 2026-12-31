@@ -76,6 +76,7 @@ void Engine::detachMusic(){
 }
 void Engine::resetMusicTracking(){
     musicDetector.reset(musicSampleRate);musicRhythm.reset();lastMusicPacket=0;
+    musicGrid.publish({});
     lastBeat.store(0,std::memory_order_release);previousBeat.store(0,std::memory_order_relaxed);
     lastSwayLeft.store(0,std::memory_order_relaxed);previousSwayLeft.store(0,std::memory_order_relaxed);
     lastSwayRight.store(0,std::memory_order_relaxed);previousSwayRight.store(0,std::memory_order_relaxed);nextSwayRight=false;
@@ -123,14 +124,17 @@ void Engine::musicAudio(void *p,obs_source_t*,const struct audio_data *data,bool
     self.lastMusicPacket=now;
     const auto *left=reinterpret_cast<const float*>(data->data[0]);
     const auto *right=self.musicChannels>1?reinterpret_cast<const float*>(data->data[1]):nullptr;
-    uint64_t onset=0;
-    if(self.musicDetector.process(left,right,data->frames,self.musicSensitivity.load(std::memory_order_relaxed))){
-        const auto age=uint64_t(self.musicDetector.framesAfterBeat(data->frames))*1000000000ULL/self.musicSampleRate;
+    const bool hit=self.musicDetector.process(left,right,data->frames,self.musicSensitivity.load(std::memory_order_relaxed));
+    uint64_t onset=0;const float salience=self.musicDetector.gridPeakPower();
+    if(salience>0){
+        const auto age=uint64_t(self.musicDetector.framesAfterGridBeat(data->frames))*1000000000ULL/self.musicSampleRate;
         onset=now>age?now-age:now;
     }
-    const auto motion=musicMotion(self.musicMode.load(std::memory_order_relaxed));
-    const auto start=self.musicRhythm.update(now,onset,self.musicDetector.lastPeakPower(),musicAttackMs(motion));
-    if(start){
+    self.musicRhythm.update(now,onset,salience);
+    const auto grid=self.musicRhythm.frame();self.musicGrid.publish(grid);
+    // Once locked, off-grid transients never launch separate motions.
+    if(hit&&!grid.locked){
+        const auto start=now;
         self.previousBeat.store(self.lastBeat.load(std::memory_order_relaxed),std::memory_order_relaxed);
         auto &side=self.nextSwayRight?self.lastSwayRight:self.lastSwayLeft;
         auto &older=self.nextSwayRight?self.previousSwayRight:self.previousSwayLeft;
@@ -514,15 +518,19 @@ void Engine::render(gs_effect_t *effect){
     // Shared outer transform includes base, all layers and IDLE overlays,
     // irrespective of their independent breathing/shake/sway flags.
     auto beat=lastBeat.load(std::memory_order_acquire);
-    if(beat){
-        const auto now=os_gettime_ns();
+    if(musicActive.load(std::memory_order_acquire))musicGrid.read(renderedGrid);else renderedGrid={};
+    const auto now=(beat||renderedGrid.stamp)?os_gettime_ns():0;
+    const float gridMix=renderedGrid.blendAt(now);
+    if(beat||gridMix>0){
         const int smoothing=musicSmoothing.load(std::memory_order_relaxed);
         const auto previous=previousBeat.load(std::memory_order_relaxed);
         if(musicMotion(musicMode.load(std::memory_order_relaxed))==MusicMotion::Sway){
             const auto direction=musicDirection(musicSide.load(std::memory_order_relaxed));
             const SwayBeats sides{lastSwayLeft.load(std::memory_order_relaxed),previousSwayLeft.load(std::memory_order_relaxed),
                 lastSwayRight.load(std::memory_order_relaxed),previousSwayRight.load(std::memory_order_relaxed)};
-            const float angle=musicSwayAngle(direction,beat,previous,sides,now,musicAngle.load(std::memory_order_relaxed),smoothing);
+            const int amplitude=musicAngle.load(std::memory_order_relaxed);
+            const float reaction=musicSwayAngle(direction,beat,previous,sides,now,amplitude,smoothing);
+            const float angle=gridMix>0?reaction*(1.f-gridMix)+amplitude*gridMix*gridWave(renderedGrid,now,direction,smoothing):reaction;
             if(angle!=0.f){
                 const auto pivot=musicPivot(w,h,musicPivotX.load(std::memory_order_relaxed),musicPivotY.load(std::memory_order_relaxed));
                 gs_matrix_translate3f(pivot.x,pivot.y,0);
@@ -531,7 +539,8 @@ void Engine::render(gs_effect_t *effect){
             }
         }else{
             const int strength=musicStrength.load(std::memory_order_relaxed);
-            const float pulse=std::max(musicScale(beat,now,strength,smoothing),musicScale(previous,now,strength,smoothing));
+            const float reactive=std::max(musicScale(beat,now,strength,smoothing),musicScale(previous,now,strength,smoothing));
+            const float pulse=gridMix>0?1.f+(reactive-1.f)*(1.f-gridMix)+strength*.01f*gridMix*gridWave(renderedGrid,now,MusicDirection::Right,smoothing):reactive;
             if(pulse!=1.f){
                 gs_matrix_translate3f(w/2,h,0);
                 gs_matrix_scale3f(pulse,pulse,1);

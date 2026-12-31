@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "../src/music.hpp"
+#include "../src/rhythm.hpp"
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -24,113 +24,125 @@ static int detection(unsigned rate,double bpm,bool stereo,bool pulses,bool quiet
     }
     return beats;
 }
-// Test the same packet/clock interface used by Engine, separately from the
-// raw onset detector. Irregular callback spacing and onset jitter exercise the
-// lookahead, and missing beats must never turn it into a free-running clock.
-static std::vector<uint64_t> clockEvents(RhythmSync &sync,const std::vector<uint64_t> &hits,uint64_t end,unsigned attack=60){
-    std::vector<uint64_t> events;
+// A complete timestamped simulation, including random input jitter, packet
+// cadence and rendered phase continuity. No actual music is required.
+struct GridHit {unsigned time;float power;};
+static double phaseError(const MainRhythm &g,uint64_t t){
+    const double phase=g.frame().phaseAt(t);
+    return std::abs(phase-std::round(phase))*60000./g.bpm();
+}
+static void simulate(MainRhythm &g,const std::vector<GridHit>&hits,unsigned endMs){
     size_t i=0;
-    uint64_t now=1000*musicMs;
-    for(unsigned packet=0;now<=end;++packet,now+=(13+packet%12)*musicMs){
-        uint64_t onset=0;
-        if(i<hits.size()&&hits[i]<=now){onset=hits[i++];}
-        const auto start=sync.update(now,onset,onset?.02f:0.f,attack);
-        if(start)events.push_back(start);
+    for(unsigned t=1000;t<=endMs;t+=10){
+        const uint64_t now=t*musicMs;
+        const auto old=g.frame();
+        uint64_t onset=0;float power=0;
+        if(i<hits.size()&&hits[i].time<=t){onset=hits[i].time*musicMs;power=hits[i++].power;}
+        g.update(now,onset,power);
+        const auto f=g.frame();
+        if(old.locked&&f.locked)assert(std::abs(f.phase-old.phaseAt(now))<.000001);
+        for(auto direction:{MusicDirection::Left,MusicDirection::Right,MusicDirection::Alternate}){
+            const auto v=gridWave(f,now,direction,65);
+            assert(std::isfinite(v)&&std::abs(v)<=1.00001f);
+        }
     }
     assert(i==hits.size());
-    return events;
 }
 static void rhythmTests(){
-    for(unsigned attack:{22u,60u})for(unsigned periodMs:{260u,333u,500u,667u,1000u,1200u}){
-        RhythmSync sync;
-        std::vector<uint64_t> hits;
-        for(unsigned i=0;i<20;++i){
-            const int jitter=int(i%5)*6-12;
-            hits.push_back((1000ULL+i*periodMs+int64_t(jitter)+20)*musicMs);
-        }
-        const auto events=clockEvents(sync,hits,hits.back()+100*musicMs,attack);
-        assert(events.size()==hits.size()); // no duplicate motion on confirmation
-        assert(std::abs(sync.estimate().bpm()-60000./periodMs)<3.);
-        assert(std::abs(sync.estimate().meanPeakPower-.02f)<.00001f);
-        for(size_t i=0;i<hits.size();++i){
-            const auto peak=events[i]+attack*musicMs;
-            const auto delta=peak>hits[i]?peak-hits[i]:hits[i]-peak;
-            if(hits[i]-hits.front()>4500*musicMs)assert(delta<=65*musicMs);
-        }
-        // The last real beat can seed at most one upcoming event. No further
-        // peaks after music stops, regardless of the previous confidence.
-        unsigned tails=0;
-        for(uint64_t t=hits.back()+120*musicMs;t<hits.back()+5000*musicMs;t+=20*musicMs)
-            if(sync.update(t,0,0,attack))++tails;
-        assert(tails<=1&&sync.estimate().period==0);
-        std::cout<<"rhythm "<<60000./periodMs<<" BPM, attack "<<attack<<" ms: "<<events.size()<<" events\n";
+    for(unsigned period:{260u,333u,500u,667u,1000u,1200u}){
+        MainRhythm g;std::vector<GridHit> hits;
+        for(unsigned i=0;i<30;++i)hits.push_back({unsigned(1040+i*period+int(i%5)*6-12),.5f});
+        const unsigned end=hits.back().time+100;
+        simulate(g,hits,end);
+        std::cout<<"grid expected "<<60000./period<<" BPM, measured "<<g.bpm()<<", short score "<<g.shortFit().score<<", long score "<<g.longFit().score<<" phase error "<<phaseError(g,hits.back().time*musicMs)<<" ms\n";
+        assert(std::abs(g.bpm()-60000./period)<4.);
+        assert(phaseError(g,hits.back().time*musicMs)<65.);
+        for(unsigned t=end+10;t<=end+4000;t+=10)g.update(t*musicMs,0,0);
+        assert(!g.frame().locked&&g.frame().blendAt((end+4000)*musicMs)==0.f);
     }
     {
-        RhythmSync sync;
-        std::vector<uint64_t> hits;
-        for(unsigned i=0;i<24;++i)if(i!=12)hits.push_back((1020+i*500)*musicMs);
-        const auto events=clockEvents(sync,hits,hits.back()+100*musicMs);
-        assert(events.size()==24); // one predicted skipped beat, no double hits
-        assert(std::abs(sync.estimate().bpm()-120.)<3.);
-    }
-    {
-        RhythmSync sync;
-        std::vector<uint64_t> hits;
-        uint64_t t=1020*musicMs;
-        for(unsigned i=0;i<12;++i){hits.push_back(t);t+=500*musicMs;}
-        for(unsigned i=0;i<22;++i){hits.push_back(t);t+=333*musicMs;}
-        const auto events=clockEvents(sync,hits,hits.back()+100*musicMs);
-        assert(std::abs(sync.estimate().bpm()-180.)<3.);
-        assert(events.size()>=hits.size()-2&&events.size()<=hits.size()+2);
-        for(size_t i=1;i<events.size();++i)assert(events[i]>events[i-1]+100*musicMs);
-    }
-    {
-        RhythmSync sync;
-        std::vector<uint64_t> hits;
-        uint64_t t=1020*musicMs;
-        for(unsigned gap:{170u,870u,220u,1140u,190u,710u,310u,1130u,420u,820u,180u,930u,370u,1070u,260u,790u}){
-            hits.push_back(t);t+=gap*musicMs;
+        MainRhythm g;std::vector<GridHit> hits;
+        // Four subdivisions, all picked up by the detector, but the kick
+        // dominates. Offbeats cannot trigger an extra animation under lock.
+        for(unsigned i=0;i<42;++i){const unsigned t=1040+i*500;
+            if(i!=24&&i!=25)hits.push_back({t,.65f});
+            hits.push_back({t+125,.07f});hits.push_back({t+250,.24f});hits.push_back({t+375,.08f});
         }
-        const auto events=clockEvents(sync,hits,hits.back()+100*musicMs);
-        assert(events.size()==hits.size()&&sync.estimate().period==0);
-        sync.reset();assert(sync.estimate().period==0&&sync.update(t,0,0,60)==0);
+        simulate(g,hits,hits.back().time+20);
+        std::cout<<"subdivisions: "<<g.bpm()<<" BPM score "<<g.shortFit().score<<"\n";
+        assert(std::abs(g.bpm()-120.)<3.);
+        assert(phaseError(g,(1040+41*500)*musicMs)<65.);
     }
-    // End-to-end synthetic PCM: regular bass transients with stereo polarity,
-    // full-rate detector, 10 ms packets, and prediction before the next peak.
-    for(unsigned rate:{44100u,48000u})for(double bpm:{90.,120.,180.}){
-        BeatDetector d;d.reset(rate);RhythmSync sync;
+    {
+        // Long-term lock survives a loud 1.5 s double-time drum fill, then
+        // resumes the same 120 BPM without introducing additional cycles.
+        MainRhythm g;unsigned t=1000;bool preserved=true;
+        for(;t<=22500;t+=10){
+            const bool main=(t-1000)%500==0;
+            const bool fill=t>=16000&&t<17500&&(t-1000)%250==0;
+            g.update(t*musicMs,(main||fill)?t*musicMs:0,main?.6f:fill?.6f:0.f);
+            if(t>=15000&&t<=21000)preserved=preserved&&g.frame().locked&&std::abs(g.bpm()-120.)<5.;
+        }
+        assert(preserved);
+        std::cout<<"drum fill: main tempo retained\\n";
+    }
+    {
+        MainRhythm g;std::vector<GridHit> hits;
+        unsigned t=1040;
+        for(unsigned i=0;i<28;++i){hits.push_back({t,.5f});t+=500;}
+        for(unsigned i=0;i<30;++i){hits.push_back({t,.5f});t+=333;}
+        simulate(g,hits,hits.back().time+100);
+        std::cout<<"tempo change: "<<g.bpm()<<" BPM\n";
+        assert(std::abs(g.bpm()-180.)<4.);
+    }
+    {
+        MainRhythm g;std::vector<GridHit> hits;unsigned t=1040;
+        for(unsigned gap:{170u,870u,220u,1140u,190u,710u,310u,1130u,420u,820u,180u,930u,370u,1070u,260u,790u}){hits.push_back({t,.5f});t+=gap;}
+        simulate(g,hits,hits.back().time+100);
+        std::cout<<"irregular: "<<g.bpm()<<" BPM\n";
+        assert(!g.frame().locked);
+        g.reset();assert(!g.frame().locked&&g.frame().mix==0);
+    }
+    // End-to-end synthetic PCM: bass drum, high hats, a midrange offbeat and
+    // low sustained noise/tone. Separate band cooldowns prevent hats from
+    // masking the main kick. Mono and opposite-polarity stereo are tested.
+    for(unsigned rate:{44100u,48000u})for(double bpm:{90.,120.,180.})for(bool layered:{false,true}){
+        BeatDetector d;d.reset(rate);MainRhythm g;
         const unsigned block=rate/100;
         std::vector<float> l(block),r(block);
-        unsigned events=0,actual=0;std::vector<uint64_t> starts,onsets;
-        for(unsigned n=0;n<1500;++n){
+        for(unsigned n=0;n<2000;++n){
             for(unsigned j=0;j<block;++j){
-                const double t=double(n*block+j)/rate,phase=std::fmod(t,60./bpm);
+                const double t=double(n*block+j)/rate,period=60./bpm,phase=std::fmod(t,period);
                 const double amp=phase<.12?.65*std::exp(-phase*24):0.;
-                l[j]=float(amp*std::sin(2*pi*90.*t));r[j]=-l[j];
+                double v=amp*std::sin(2*pi*90.*t);
+                if(layered){
+                    const double hat=std::fmod(t,period/4),snare=std::fmod(t+period/2,period);
+                    v+=(hat<.035?.48*std::exp(-hat*90)*std::sin(2*pi*7000*t):0.)
+                        +(snare<.07?.3*std::exp(-snare*45)*std::sin(2*pi*900*t):0.)+.025*std::sin(2*pi*440*t);
+                }
+                l[j]=float(v);r[j]=-l[j];
             }
             const auto now=(1000ULL+(n+1)*10)*musicMs;
-            const bool hit=d.process(l.data(),r.data(),block,50);
-            actual+=hit;
-            const uint64_t onset=hit?now-d.framesAfterBeat(block)*1000000000ULL/rate:0;
-            if(onset)onsets.push_back(onset);
-            const auto start=sync.update(now,onset,d.lastPeakPower(),60);
-            if(start){++events;starts.push_back(start);}
+            d.process(l.data(),layered?r.data():nullptr,block,50);
+            const uint64_t onset=d.gridPeakPower()>0?now-d.framesAfterGridBeat(block)*1000000000ULL/rate:0;
+            g.update(now,onset,d.gridPeakPower());
         }
-        assert(std::abs(sync.estimate().bpm()-bpm)<3.);
-        for(size_t i=1;i<starts.size();++i)assert(starts[i]>starts[i-1]+100*musicMs);
-        assert(std::abs(int(events)-int(actual))<=1);
-        // After the detector locks, measure envelope peaks relative to the
-        // detected onsets. Old reactive sway peaks at least 60 ms late.
-        double meanError=0.;size_t measured=0;
-        for(const auto onset:onsets){
-            if(onset<6000*musicMs)continue;
-            uint64_t best=1000*musicMs;
-            for(const auto start:starts){const auto peak=start+60*musicMs;best=std::min(best,peak>onset?peak-onset:onset-peak);}
-            meanError+=double(best)/musicMs;++measured;
-        }
-        assert(measured&&meanError/measured<25.);
-        std::cout<<"PCM "<<rate<<" Hz "<<bpm<<" BPM: "<<actual<<" detected, "<<events<<" motion peaks, mean alignment error "<<meanError/measured<<" ms\n";
+        const uint64_t kick=uint64_t((1000.+std::floor(19.99*bpm/60.)*60000./bpm+20.)*musicMs);
+        std::cout<<"PCM "<<rate<<" Hz "<<bpm<<" BPM, layered="<<layered<<": "<<g.bpm()<<", phase error "<<phaseError(g,kick)<<" ms\n";
+        assert(std::abs(g.bpm()-bpm)<4.);
+        assert(phaseError(g,kick)<80.);
     }
+    RhythmFrame f{1000*musicMs,0,1./(500*musicMs),1.f,true};
+    for(int smooth:{0,65,100}){
+        assert(std::abs(gridWave(f,1000*musicMs,MusicDirection::Alternate,smooth)+1)<.00001);
+        assert(std::abs(gridWave(f,1250*musicMs,MusicDirection::Alternate,smooth))<.00001);
+        assert(std::abs(gridWave(f,1500*musicMs,MusicDirection::Alternate,smooth)-1)<.00001);
+        assert(std::abs(gridWave(f,1000*musicMs,MusicDirection::Right,smooth)-1)<.00001);
+        assert(std::abs(gridWave(f,1250*musicMs,MusicDirection::Left,smooth))<.00001);
+    }
+    assert(f.blendAt(1500*musicMs)==0.f); // lost audio packets
+    RhythmMailbox mailbox;mailbox.publish(f);RhythmFrame read;assert(mailbox.read(read)&&read.phase==f.phase&&read.locked);
+    mailbox.publish({});assert(mailbox.read(read)&&read.stamp==0&&!read.locked);
 }
 int main(){
     for(unsigned rate:{44100u,48000u}){

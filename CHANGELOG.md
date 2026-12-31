@@ -1,5 +1,11 @@
 # Changelog / История изменений
 
+## 2.4.1-beta.4 · Resonance: Groove (pre-release)
+
+[Основной музыкальный ритм и непрерывное движение / Main beat tracking and continuous motion](docs/RELEASE-2.4.1-beta.4.md)
+
+*Название: ChatGPT. Groove: модель движется в устойчивом музыкальном ритме, а не повторяет каждый отдельный звук. / Named by ChatGPT for movement that follows the musical groove rather than every transient.*
+
 ## 2.4.1-beta.3 · Resonance: Phase Lock (pre-release)
 
 [Предсказание музыкального ритма / Predictive beat synchronization](docs/RELEASE-2.4.1-beta.3.md)

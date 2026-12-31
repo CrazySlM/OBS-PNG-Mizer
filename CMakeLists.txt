@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 cmake_minimum_required(VERSION 3.28)
 project(obs-png-mizer VERSION 2.4.1 LANGUAGES CXX)
-add_compile_definitions(MIZER_VERSION="${PROJECT_VERSION}-beta.3")
+add_compile_definitions(MIZER_VERSION="${PROJECT_VERSION}-beta.4")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(MIZER_BUILD_PLUGIN "Build the OBS module" ON)

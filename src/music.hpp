@@ -25,20 +25,21 @@ struct MusicSettings {
     int angle=3, pivotX=50, pivotY=100;
 };
 
-// Lightweight onset detector: two first channels, two one-pole filters,
-// energy in 20 ms windows, adaptive threshold and refractory period.
-// Only the audio callback uses/mutates this state while attached.
+// Two first channels, three weighted frequency bands and adaptive onsets.
+// Keep the old mixed-energy detector for immediate reaction when no main
+// tempo is known. Each grid band has its own cooldown: a hi-hat cannot
+// block a bass drum arriving shortly afterwards.
 class BeatDetector {
 public:
     void reset(unsigned sampleRate){
         *this=BeatDetector{};
         rate=std::max(8000u,sampleRate);
         window=std::max(1u,rate/50);
-        lowAlpha=1.f-std::exp(-6.28318530718f*160.f/rate);
-        highAlpha=1.f-std::exp(-6.28318530718f*25.f/rate);
+        const auto alpha=[&](float hz){return 1.f-std::exp(-6.28318530718f*hz/rate);};
+        lowAlpha=alpha(160.f);highAlpha=alpha(25.f);midAlpha=alpha(1300.f);
     }
     bool process(const float *left,const float *right,size_t frames,int sensitivity){
-        peakPower=0;beatFrame=0;
+        peakPower=gridPower=0;beatFrame=gridFrame=0;
         if(!left)return false;
         const float ratio=3.0f-1.2f*std::clamp(sensitivity,0,100)/100.f;
         constexpr float floor=0.000025f;
@@ -49,129 +50,54 @@ public:
                 v=std::clamp(v,-4.f,4.f);
                 low[channel]+=lowAlpha*(v-low[channel]);
                 dc[channel]+=highAlpha*(v-dc[channel]);
-                const float bass=low[channel]-dc[channel];
-                return bass*bass+0.06f*v*v;
+                mid[channel]+=midAlpha*(v-mid[channel]);
+                const float bass=low[channel]-dc[channel],middle=mid[channel]-low[channel],treble=v-mid[channel];
+                return std::array<float,4>{bass*bass,middle*middle,treble*treble,bass*bass+0.06f*v*v};
             };
-            const float a=sample(left[i],0);
-            const float b=right?sample(right[i],1):a;
-            energy+=(a+b)*0.5f;
+            const auto a=sample(left[i],0),b=right?sample(right[i],1):a;
+            for(size_t band=0;band<4;++band)energy[band]+=(a[band]+b[band])*.5f;
             if(++count<window)continue;
-            const float e=energy/count;
-            count=0;energy=0;
-            if(cooldown) --cooldown;
-            // Do not retrigger on a sustained loud sound. A fresh rise is
-            // needed relative to both the slowly adapting floor and last window.
+            const float e=energy[3]/count;
+            if(cooldown)--cooldown;
             if(!cooldown&&e>std::max(floor,baseline*ratio)&&e>previous*1.25f+floor*0.1f){
                 beat=true;cooldown=8;peakPower=e;beatFrame=i+1;
             }
-            baseline+=0.085f*(e-baseline);
-            previous=e;
+            baseline+=0.085f*(e-baseline);previous=e;
+            // Weight transient amplitude, not raw loudness. Bass is the
+            // strongest cue, midrange supports snares, treble is a weak cue.
+            constexpr float weights[]{1.f,.32f,.09f};
+            float salience=0;
+            for(size_t band=0;band<3;++band){
+                const float value=energy[band]/count;
+                if(bandCooldown[band])--bandCooldown[band];
+                if(!bandCooldown[band]&&value>std::max(floor,bandBaseline[band]*ratio)&&value>bandPrevious[band]*1.3f+floor*.1f){
+                    salience+=weights[band]*std::sqrt(value);
+                    bandCooldown[band]=4;
+                }
+                bandBaseline[band]+=.085f*(value-bandBaseline[band]);bandPrevious[band]=value;
+            }
+            if(salience>gridPower){gridPower=salience;gridFrame=i+1;}
+            count=0;energy={};
         }
         return beat;
     }
     float lastPeakPower()const{return peakPower;}
-    // Number of samples after the detected onset, for packet timestamp correction.
+    float gridPeakPower()const{return gridPower;}
     size_t framesAfterBeat(size_t frames)const{return beatFrame?frames-beatFrame:0;}
+    size_t framesAfterGridBeat(size_t frames)const{return gridFrame?frames-gridFrame:0;}
 private:
     unsigned rate=48000,window=960,count=0,cooldown=0;
-    float lowAlpha=0.0207f,highAlpha=0.00327f;
-    float low[2]{},dc[2]{},energy=0,baseline=0,previous=0;
-    float peakPower=0;
-    size_t beatFrame=0;
+    float lowAlpha=.0207f,highAlpha=.00327f,midAlpha=.1565f;
+    float low[2]{},dc[2]{},mid[2]{},baseline=0,previous=0;
+    std::array<float,4> energy{};
+    float bandBaseline[3]{},bandPrevious[3]{};
+    unsigned bandCooldown[3]{};
+    float peakPower=0,gridPower=0;
+    size_t beatFrame=0,gridFrame=0;
 };
 
 inline constexpr uint64_t musicMs=1000000ULL;
 inline constexpr unsigned musicAttackMs(MusicMotion motion){return motion==MusicMotion::Sway?60u:22u;}
-struct RhythmEstimate {
-    uint64_t period=0; // ns, zero until the rolling window agrees on a tempo
-    float meanPeakPower=0;
-    double bpm()const{return period?60000000000./double(period):0.;}
-};
-
-// Audio-thread-only clock. Store just five seconds of onset times and energies,
-// not audio buffers. Candidates are actual intervals; a skipped beat may be
-// twice the period, but cannot establish a faster tempo on its own.
-class RhythmSync {
-public:
-    void reset(){*this=RhythmSync{};}
-    RhythmEstimate estimate()const{return stats;}
-
-    // Return a motion-envelope start, or zero. One prediction is allowed per
-    // confirmed onset. No free-running metronome during silence or lost audio.
-    uint64_t update(uint64_t now,uint64_t onset,float power,unsigned attackMs){
-        if(onset&&onset<=now&&(!size||onset>hits[size-1].time)){
-            const bool confirmedPrediction=lastPredictedPeak&&distance(onset,lastPredictedPeak)<=
-                std::clamp(lastPredictedPeriod/5,70*musicMs,120*musicMs);
-            if(size&&onset-hits[size-1].time>2500*musicMs){size=0;stats={};}
-            observe(onset,power);
-            // An extremely weak outlier can still react immediately, but should
-            // not seed anticipatory motion on its own.
-            pendingPeak=stats.period&&power>=stats.meanPeakPower*.10f?onset+stats.period:0;
-            if(!confirmedPrediction&&(!lastStart||now>lastStart+100*musicMs)){
-                lastPredictedPeak=0;lastStart=now;
-                return now;
-            }
-        }
-        if(size&&now>hits[size-1].time+std::max(1500*musicMs,stats.period*2)){
-            size=0;stats={};pendingPeak=0;lastPredictedPeak=0;
-        }
-        if(!pendingPeak)return 0;
-        const uint64_t attack=std::min(attackMs,100u)*musicMs;
-        const auto start=pendingPeak-attack;
-        // Publish a start at most 20 ms early so the rendering clock can reach
-        // the intended peak independently of packet/frame cadence. Never
-        // backdate an envelope, which would produce a visible position jump.
-        if(now+20*musicMs<start)return 0;
-        const auto peak=pendingPeak;pendingPeak=0;
-        if(now>peak|| (lastStart&&start<=lastStart+100*musicMs))return 0;
-        lastPredictedPeak=peak;lastPredictedPeriod=stats.period;
-        lastStart=std::max(now,start);
-        return lastStart;
-    }
-private:
-    struct Hit{uint64_t time=0;float power=0;};
-    std::array<Hit,34> hits{};
-    size_t size=0;
-    RhythmEstimate stats{};
-    uint64_t pendingPeak=0,lastPredictedPeak=0,lastPredictedPeriod=0,lastStart=0;
-    static uint64_t distance(uint64_t a,uint64_t b){return a>b?a-b:b-a;}
-    void observe(uint64_t onset,float power){
-        size_t drop=0;
-        while(drop<size&&onset-hits[drop].time>5000*musicMs)++drop;
-        if(size-drop==hits.size())++drop;
-        if(drop){for(size_t i=drop;i<size;++i)hits[i-drop]=hits[i];size-=drop;}
-        hits[size++]={onset,std::isfinite(power)?std::max(0.f,power):0.f};
-        stats={};
-        double mean=0;for(size_t i=0;i<size;++i)mean+=hits[i].power;
-        stats.meanPeakPower=float(mean/size);
-        if(size<4||onset-hits[0].time<3000*musicMs)return;
-        // Supported tempo range: 48–240 BPM. Robust arithmetic mean of
-        // matched intervals, with stricter evidence in the latest three gaps.
-        double best=-1.;
-        for(size_t c=1;c<size;++c){
-            const auto candidate=hits[c].time-hits[c-1].time;
-            if(candidate<250*musicMs||candidate>1250*musicMs)continue;
-            const auto tolerance=std::clamp(candidate/8,45*musicMs,100*musicMs);
-            size_t matched=0,direct=0,recent=0,weight=0;
-            double sum=0.,error=0.;bool newest=false;
-            for(size_t i=1;i<size;++i){
-                const auto gap=hits[i].time-hits[i-1].time;
-                const unsigned multiple=gap>candidate+candidate/2?2u:1u;
-                const auto delta=distance(gap,candidate*multiple);
-                if(delta>tolerance*multiple)continue;
-                ++matched;if(multiple==1)++direct;
-                if(i+3>=size)++recent;
-                if(i+1==size)newest=true;
-                const unsigned w=multiple==1?2u:1u;
-                sum+=double(gap)/multiple*w;weight+=w;
-                error+=double(delta)/double(tolerance*multiple);
-            }
-            if(direct<3||matched*4<(size-1)*3||recent<2||!newest)continue;
-            const double score=2.*matched+direct-error/std::max<size_t>(1,matched);
-            if(score>best){best=score;stats.period=std::clamp(uint64_t(sum/weight+.5),250*musicMs,1250*musicMs);}
-        }
-    }
-};
 
 // Time-based envelope. Zero timestamp means no beat. Sway has a gentler
 // attack than scale pulse; both return to rest without an FPS dependency.

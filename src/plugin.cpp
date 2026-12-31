@@ -103,7 +103,7 @@ obs_properties_t *properties(void*){
     auto *sensitivity=obs_properties_add_int_slider(music,"music_sensitivity",T("Чувствительность к ритму (%)","Beat sensitivity (%)").toUtf8().constData(),0,100,1);
     obs_property_set_long_description(sensitivity,T("Выше — слабые удары обнаруживаются чаще.","Higher detects quieter onsets more often.").toUtf8().constData());
     auto *smoothing=obs_properties_add_int_slider(music,"music_smoothing",T("Плавность (%)","Smoothing (%)").toUtf8().constData(),0,100,1);
-    obs_property_set_long_description(smoothing,T("Выше — медленнее возвращение в исходное положение.","Higher gives a slower return to the resting pose.").toUtf8().constData());
+    obs_property_set_long_description(smoothing,T("Выше — мягче движение в устойчивом ритме и медленнее возврат при реакции на отдельный удар.","Higher gives smoother movement at a steady tempo and a slower return when reacting to individual beats.").toUtf8().constData());
     auto *group=obs_properties_add_group(props,"music_enabled",T("Реакция на музыку","React to music").toUtf8().constData(),OBS_GROUP_CHECKABLE,music);
     obs_property_set_long_description(group,T("Движение всей модели в такт отдельному источнику. Речь и эмоции не меняются.","Moves the entire model to a separate audio source. Speech and emotions are unchanged.").toUtf8().constData());
     struct List{obs_property_t *voice,*music;std::set<std::string> seen;};

@@ -2,6 +2,7 @@
 #pragma once
 #include "state.hpp"
 #include "music.hpp"
+#include "rhythm.hpp"
 #include <obs-module.h>
 #include <QImage>
 #include <QString>
@@ -113,7 +114,9 @@ private:
     obs_source_t *musicSource=nullptr; // strong reference until callback removed
     std::string musicId;
     BeatDetector musicDetector;
-    RhythmSync musicRhythm;
+    MainRhythm musicRhythm;
+    RhythmMailbox musicGrid;
+    RhythmFrame renderedGrid; // render thread, under Engine::mutex
     unsigned musicChannels=1,musicSampleRate=48000;
     bool musicMuted=false;
     uint64_t lastMusicPacket=0; // audio callback only
