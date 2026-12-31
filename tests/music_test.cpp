@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <random>
 #include <vector>
 using namespace mizer;
 constexpr double pi=3.141592653589793;
@@ -96,12 +97,36 @@ static void rhythmTests(){
         assert(std::abs(g.bpm()-180.)<4.);
     }
     {
+        // A genuine sustained double-time change must still be possible.
+        MainRhythm g;std::vector<GridHit> hits;unsigned t=1040;
+        for(unsigned i=0;i<32;++i){hits.push_back({t,.55f});t+=500;}
+        for(unsigned i=0;i<44;++i){hits.push_back({t,.55f});t+=250;}
+        simulate(g,hits,hits.back().time+100);
+        assert(std::abs(g.bpm()-240.)<4.);
+    }
+    {
         MainRhythm g;std::vector<GridHit> hits;unsigned t=1040;
         for(unsigned gap:{170u,870u,220u,1140u,190u,710u,310u,1130u,420u,820u,180u,930u,370u,1070u,260u,790u}){hits.push_back({t,.5f});t+=gap;}
         simulate(g,hits,hits.back().time+100);
         std::cout<<"irregular: "<<g.bpm()<<" BPM\n";
         assert(!g.frame().locked);
         g.reset();assert(!g.frame().locked&&g.frame().mix==0);
+    }
+    {
+        // Deterministic random interval stress (not an assertion that all
+        // such sequences are mathematically rhythm-free). Chance fits must
+        // remain very infrequent instead of driving motion for long periods.
+        unsigned lockedTicks=0,totalTicks=0;
+        for(unsigned seed=0;seed<100;++seed){
+            MainRhythm g;std::mt19937 rng(seed);unsigned next=1000;
+            for(unsigned t=1000;t<=21000;t+=20){unsigned onset=0;
+                if(t>=next){onset=next;next+=170+rng()%931;}
+                g.update(t*musicMs,onset*musicMs,onset?.5f:0.f);
+                lockedTicks+=g.frame().locked;++totalTicks;
+            }
+        }
+        std::cout<<"random intervals: "<<100.*lockedTicks/totalTicks<<"% of tick time locked\n";
+        assert(lockedTicks*100<totalTicks*2); // <2% transient false-lock exposure
     }
     // End-to-end synthetic PCM: bass drum, high hats, a midrange offbeat and
     // low sustained noise/tone. Separate band cooldowns prevent hats from

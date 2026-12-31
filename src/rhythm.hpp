@@ -82,9 +82,15 @@ public:
             if(!lastLongEstimate||now-lastLongEstimate>=2000*musicMs){lastLongEstimate=now;longTerm=fit(now,15000,9000);}
             if(recent.period){
                 if(!live.locked){
-                    // One coherent short-window fit is enough to start; the
-                    // first 3 seconds of playback remain reactive.
-                    acquire(now,recent);
+                    // A scan across many possible periods inevitably finds
+                    // chance alignments in random transients. Require stable
+                    // period AND phase across successive windows, with fresh
+                    // evidence before the first lock.
+                    if(candidate.period&&std::abs(double(recent.period)-candidate.period)<=candidate.period*.035&&
+                       samePhase(recent,candidate)&&recent.score>=.76f){++candidateCount;}
+                    else{candidate=recent;candidateSince=now;candidateCount=1;}
+                    if(candidateCount>=4&&now-candidateSince>=1500*musicMs&&
+                       size&&hits[size-1].time>candidateSince)acquire(now,recent);
                 }else if(near(recent.period,period)){
                     period=.82*period+.18*recent.period;
                     reference=.8f*reference+.2f*recent.reference;
@@ -103,12 +109,18 @@ public:
                     // A long-term lock can survive fills/short tempo illusions,
                     // but a genuine sustained change still takes over.
                     const unsigned required=confirmedLong?5u:3u;
-                    if(changeCount>=required&&recent.score>=.72f){acquire(now,recent);changeCount=0;}
+                    // A half/double harmonic of an established tempo needs
+                    // very strong *filled* grid evidence, not merely a short
+                    // fill that remains in the trailing five-second window.
+                    const bool harmonic=near(recent.period*2.,period)||near(recent.period,period*2.);
+                    const float requiredScore=confirmedLong&&harmonic?.94f:.72f;
+                    if(changeCount>=required&&recent.score>=requiredScore){acquire(now,recent);changeCount=0;}
                 }
-            }else changeCount=0;
+            }else{changeCount=0;candidate={};candidateCount=0;}
         }
-        if(live.locked&&(now>lastConfirmed+uint64_t(std::clamp(period*2.15,700.,2200.)*musicMs)||now-lastSupported>4000*musicMs)){
-            live.locked=false;changeCount=0;correction=0;
+        const auto supportTimeout=(longTerm.period&&near(longTerm.period,period)?6500:4000)*musicMs;
+        if(live.locked&&(now>lastConfirmed+uint64_t(std::clamp(period*2.15,700.,2200.)*musicMs)||now-lastSupported>supportTimeout)){
+            live.locked=false;changeCount=0;correction=0;candidate={};candidateCount=0;
             // Drop history on real silence, otherwise retain recent onsets
             // so a different sustained tempo can be acquired quickly.
             if(!size||now>hits[size-1].time+1500*musicMs){size=0;recent={};longTerm={};}
@@ -124,12 +136,16 @@ private:
     std::array<Hit,256> hits{};
     size_t size=0;
     RhythmFrame live{};
-    RhythmFit recent{},longTerm{};
+    RhythmFit recent{},longTerm{},candidate{};
     double period=0,correction=0,changePeriod=0;
     float reference=0;
-    uint64_t lastEstimate=0,lastLongEstimate=0,lastConfirmed=0,lastSupported=0;
-    unsigned changeCount=0;
+    uint64_t lastEstimate=0,lastLongEstimate=0,lastConfirmed=0,lastSupported=0,candidateSince=0;
+    unsigned changeCount=0,candidateCount=0;
     static bool near(double a,double b){return b>0&&std::abs(a-b)<=b*.07;}
+    static bool samePhase(const RhythmFit &a,const RhythmFit &b){
+        const double t=double(int64_t(a.anchor)-int64_t(b.anchor))/(b.period*double(musicMs));
+        return std::abs(t-std::round(t))<.15;
+    }
     void record(uint64_t time,float power){
         if(size&&time<=hits[size-1].time)return;
         // Merge very close transients from different frequency bands;
@@ -157,7 +173,7 @@ private:
             correction=std::clamp(-error*.6,-.12,.12);
         }
         period=f.period;reference=f.reference;live.locked=true;lastConfirmed=confirmed;lastSupported=now;
-        changeCount=0;
+        changeCount=0;candidate={};candidateCount=0;
     }
     RhythmFit fit(uint64_t now,unsigned windowMs,unsigned minSpan=3000)const{
         size_t first=0;
@@ -185,19 +201,19 @@ private:
             for(size_t i=0;i<n;++i){const int d=wrap(int(time[i])-center);if(std::abs(d)<=int(tol)+int(p)/bins){residual+=d*amp[i];weight+=amp[i];}}
             if(weight<=0)return;
             const int phase=center+int(std::lround(residual/weight));
-            std::array<float,64> occupied{};int lo=64,hi=-1;unsigned slots=0;float aligned=0,strongAligned=0,error=0;
+            std::array<float,64> occupied{};int lo=64,hi=-1;unsigned slotCount=0;float aligned=0,strongAligned=0,error=0;
             for(size_t i=0;i<n;++i){const int d=wrap(int(time[i])-phase);if(std::abs(d)>int(tol))continue;
                 const int slot=(int(time[i])-phase-d)/int(p)+2;
                 if(slot<0||slot>=int(occupied.size()))continue;
-                if(!occupied[slot])++slots;
+                if(!occupied[slot])++slotCount;
                 occupied[slot]=std::max(occupied[slot],std::min(1.f,amp[i]));lo=std::min(lo,slot);hi=std::max(hi,slot);
                 aligned+=amp[i];error+=amp[i]*float(std::abs(d))/tol;
                 if(amp[i]>=.65f)strongAligned+=amp[i];
             }
-            if(slots<4||hi<lo||aligned/total<.52f||strongAligned<strongTotal*.72f)return;
-            float covered=0;for(int i=lo;i<=hi;++i)covered+=occupied[i];
+            if(slotCount<4||hi<lo||aligned/total<.52f||strongAligned<strongTotal*.85f)return;
+            float covered=0;unsigned strongSlots=0;for(int i=lo;i<=hi;++i){covered+=occupied[i];if(occupied[i]>=.65f)++strongSlots;}
             const float coverage=covered/(hi-lo+1);
-            if(coverage<.48f)return;
+            if(coverage<.62f||strongSlots<3||error/aligned>.46f)return;
             // Double-time grids have many empty/weak slots; half-time grids
             // discard strong off-grid beats. Both lose against a full grid.
             const float prior=p>=350&&p<=850?.018f:0.f;
