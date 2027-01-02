@@ -179,9 +179,9 @@ void Window::showGallery(QVBoxLayout *grid){
     auto *bar=row(grid);
     label(bar,T("Примерка сочетаний","Try combinations")+"  ·  "+QString::number(qulonglong(count)),17);
     bar->addStretch();
-    action(bar,"‹",[this]{if(sheet)--sheet;refreshStudio();})->setEnabled(sheet>0);
+    auto *previous=action(bar,"‹",[this]{if(sheet)--sheet;refreshStudio();});previous->setEnabled(sheet>0);previous->setToolTip(T("Предыдущая страница сочетаний.","Previous combinations page."));
     label(bar,QString("%1 / %2").arg(qulonglong(sheet+1)).arg(qulonglong(1+(count-1)/perPage)));
-    action(bar,"›",[this]{++sheet;refreshStudio();})->setEnabled(sheet<(count-1)/perPage);
+    auto *next=action(bar,"›",[this]{++sheet;refreshStudio();});next->setEnabled(sheet<(count-1)/perPage);next->setToolTip(T("Следующая страница сочетаний.","Next combinations page."));
     auto *tiles=new QGridLayout;grid->addLayout(tiles);tiles->setSpacing(9);
     auto start=sheet*perPage;
     for(size_t i=0;i<std::min(perPage,count-start);++i){
@@ -191,7 +191,7 @@ void Window::showGallery(QVBoxLayout *grid){
             auto &v=draft.layers[it->at(cursor%it->size())];cursor/=it->size();
             ids.insert(v.id);names.prepend(str(v.name));
         }
-        auto *button=new QPushButton;button->setObjectName("combination");button->setToolTip(names.join(" · "));
+        auto *button=new QPushButton;button->setObjectName("combination");button->setToolTip(names.join(" · ")+"\n"+T("Примерить сочетание только в предпросмотре.","Try this combination in preview only."));
         button->setIcon(portrait(ids,192));button->setIconSize({150,150});button->setMinimumSize(86,120);
         button->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
         button->setCheckable(true);button->setChecked(ids==chosen);
@@ -215,14 +215,15 @@ void Window::showActions(QVBoxLayout *right){
     label(right,T("Быстрые действия","Quick actions"),17);
     label(right,T("Только предпросмотр. Управление эфиром — в док-панели.",
                   "Preview only. Use the dock for live controls."));
-    action(right,T("Сбросить тест","Reset test"),[this]{
+    auto *reset=action(right,T("Сбросить тест","Reset test"),[this]{
         engine.resetPreviewTests();selectEditor(-1);
         if(auto *slider=findChild<QSlider*>("simulation"))slider->setValue(-60);
         engine.testDb=-60;mark=0;refreshMarks();refreshStudio();
-    })->setObjectName("testReset");
+    });reset->setObjectName("testReset");
+    reset->setToolTip(T("Сбросить временные проверки эмоций, громкости, слоёв и образов. Сохранённая модель не меняется.","Reset temporary expression, volume, layer and look tests. The saved model is unchanged."));
     auto block=[&](const QString &title,const QString &id,int count){
         auto *fold=new QPushButton(title+" ("+QString::number(count)+")");
-        fold->setCheckable(true);right->addWidget(fold);
+        fold->setCheckable(true);fold->setToolTip(T("Развернуть или свернуть список проверок.","Expand or collapse the test list."));right->addWidget(fold);
         auto *body=new QWidget;right->addWidget(body);auto *layout=new QVBoxLayout(body);
         layout->setContentsMargins(4,2,4,4);layout->setSpacing(4);
         const auto path=store.root()+"/editor.ini";
@@ -259,7 +260,7 @@ void Window::showActions(QVBoxLayout *right){
                 b->setObjectName("testLayer_"+str(l.id));
                 auto img=sprite(l.image);if(!img.isNull())img=img.copy(textureBounds(img));
                 tile(b,QPixmap::fromImage(img),active.count(l.id)!=0);
-                b->setToolTip(str(l.name)+" · "+T("Проверить видимость слоя","Test layer visibility"));
+                b->setToolTip(str(l.name)+" · "+T("Переключить видимость только в предпросмотре","Toggle visibility in preview only"));
                 testLayerButtons.emplace(l.id,b);
             }
         }
@@ -274,18 +275,18 @@ void Window::showActions(QVBoxLayout *right){
         for(const auto &v:voice.levels)for(size_t i=0;i<v.idle.size();++i){
             const auto &event=v.idle[i];if(event.image.empty()&&event.animation.empty())continue;
             const auto caption=event.name.empty()?T("IDLE ","Idle ")+QString::number(i+1):str(event.name);
-            action(actions,"▷  "+caption+"   ·   "+QString::number(v.db)+" dB",[this,id,i,db=v.db,name=event.name]{
+            auto *test=action(actions,"▷  "+caption+"   ·   "+QString::number(v.db)+" dB",[this,id,i,db=v.db,name=event.name]{
                 engine.triggerIdle(draft.id,id,db,i,name,true);
-            })->setObjectName(QString("testIdle_%1_%2").arg(v.db).arg(qulonglong(i)));
+            });test->setObjectName(QString("testIdle_%1_%2").arg(v.db).arg(qulonglong(i)));test->setToolTip(T("Проиграть эту анимацию один раз только в предпросмотре.","Play this animation once in preview only."));
         }
         for(const auto &v:draft.layers)for(size_t j=0;j<v.events.size();++j){
             const auto &e=v.events[j];
             auto title=str(v.name)+" · "+(e.name.empty()?QString::number(j+1):str(e.name));
-            action(actions,"▷  "+title,[this,id=v.id,j]{
+            auto *test=action(actions,"▷  "+title,[this,id=v.id,j]{
                 if(!engine.playEvent(draft.id,id,j))QMessageBox::information(this,"PNG-Mizer",
                     T("Проверьте громкость и видимость слоя. Для скрытого слоя можно разрешить показ события.",
                       "Check volume and layer visibility. Reveal on hidden layers can be enabled for the event."));
-            })->setObjectName("testEvent_"+str(v.id)+"_"+QString::number(qulonglong(j)));
+            });test->setObjectName("testEvent_"+str(v.id)+"_"+QString::number(qulonglong(j)));test->setToolTip(T("Проверить событие слоя в текущем состоянии и громкости, без изменения эфира.","Test the layer event at the current state and volume without changing live output."));
         }
     }
     if(!draft.looks.empty()||!variants(draft).empty()){

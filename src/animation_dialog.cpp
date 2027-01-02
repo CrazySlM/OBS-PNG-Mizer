@@ -46,12 +46,13 @@ std::optional<Animation> editAnimation(QWidget *parent,const Store &store,const 
     auto *list=new QListWidget;list->setFlow(QListView::LeftToRight);list->setMaximumHeight(115);list->setIconSize(QSize(44,44));root->addWidget(list,1);
     auto *timing=new QHBoxLayout;root->addLayout(timing);timing->addWidget(new QLabel(T("Длительность кадра","Frame duration")));
     auto *duration=new QDoubleSpinBox;duration->setRange(minFrameSeconds,maxFrameSeconds);duration->setDecimals(3);duration->setSingleStep(.02);duration->setSuffix(" s");duration->setKeyboardTracking(false);timing->addWidget(duration);
+    duration->setToolTip(T("Время показа выбранного кадра в секундах.","Display duration of the selected frame in seconds."));
     auto *total=new QLabel;timing->addWidget(total,1);
     auto *canvas=new FrameCanvas;canvas->setFixedSize(340,280);canvas->setStyleSheet("background:#17191e");canvas->setAlignment(Qt::AlignCenter);
     root->addWidget(canvas,0,Qt::AlignCenter);
-    canvas->setObjectName("frameCanvas");
+    canvas->setObjectName("frameCanvas");canvas->setToolTip(T("Перетаскивайте мышью выбранный объект или слой в текущем кадре.","Drag the selected object or layer in the current frame."));
     auto *showModel=new QCheckBox(T("Показывать модель","Show model"));
-    showModel->setObjectName("showModel");showModel->setChecked(layer!=nullptr);
+    showModel->setToolTip(T("Показать остальные части модели как подложку для выравнивания.","Show the other model parts as an alignment reference."));showModel->setObjectName("showModel");showModel->setChecked(layer!=nullptr);
     showModel->setVisible(layer!=nullptr);root->addWidget(showModel,0,Qt::AlignCenter);
     auto *controls=new QWidget;auto *objectRow=new QHBoxLayout(controls);root->addWidget(controls);controls->setVisible(objects);
     auto *pick=new QComboBox;objectRow->addWidget(pick);
@@ -66,6 +67,16 @@ std::optional<Animation> editAnimation(QWidget *parent,const Store &store,const 
     };
     auto *dx=poseField("X ",-8192,8192),*dy=poseField("Y ",-8192,8192);
     auto *zoom=poseField("% ",1,1000),*rotation=poseField("° ",-360,360);
+    pick->setToolTip(T("Объект выбранного кадра.","Object of the selected frame."));
+    x->setToolTip(T("Смещение объекта по горизонтали в пикселях.","Object horizontal offset in pixels."));
+    y->setToolTip(T("Смещение объекта по вертикали в пикселях.","Object vertical offset in pixels."));
+    scale->setToolTip(T("Масштаб объекта: 100% — исходный размер.","Object scale: 100% is original size."));
+    angle->setToolTip(T("Поворот объекта в градусах.","Object rotation in degrees."));
+    opacity->setToolTip(T("Непрозрачность объекта: 0% — невидим, 100% — полностью видим.","Object opacity: 0% is invisible, 100% is fully visible."));
+    dx->setToolTip(T("Горизонтальное смещение слоя только в этом кадре, в пикселях.","Horizontal layer offset in this frame only, in pixels."));
+    dy->setToolTip(T("Вертикальное смещение слоя только в этом кадре, в пикселях.","Vertical layer offset in this frame only, in pixels."));
+    zoom->setToolTip(T("Масштаб слоя только в этом кадре.","Layer scale in this frame only."));
+    rotation->setToolTip(T("Поворот слоя только в этом кадре, в градусах.","Layer rotation in this frame only, in degrees."));
     auto current=[&]()->Entry*{int n=list->currentRow();return n>=0&&n<int(entries.size())?&entries[n]:nullptr;};
     auto object=[&]()->Overlay*{auto *e=current();int n=pick->currentIndex();return e&&n>=0&&n<int(e->items.size())?&e->items[n]:nullptr;};
     const double ratio=std::min(340./model.width,280./model.height);
@@ -129,7 +140,7 @@ std::optional<Animation> editAnimation(QWidget *parent,const Store &store,const 
     };
     QTimer live;
     auto *animate=new QCheckBox(T("Анимировать подложку","Animate reference"));
-    animate->setVisible(layer!=nullptr);root->addWidget(animate,0,Qt::AlignCenter);
+    animate->setToolTip(T("Проигрывать анимацию модели на подложке; не меняет кадры.","Animate the reference model without changing frames."));animate->setVisible(layer!=nullptr);root->addWidget(animate,0,Qt::AlignCenter);
     QObject::connect(showModel,&QCheckBox::toggled,animate,&QWidget::setEnabled);
     QObject::connect(animate,&QCheckBox::toggled,&dialog,[&](bool on){
         if(on)live.start(40);
@@ -201,7 +212,7 @@ std::optional<Animation> editAnimation(QWidget *parent,const Store &store,const 
     QObject::connect(list,&QListWidget::currentRowChanged,&dialog,[&](int row){QSignalBlocker guard(duration);duration->setEnabled(row>=0);if(row>=0)duration->setValue(entries[size_t(row)].seconds);showItems(0);});
     QObject::connect(duration,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double value){int row=list->currentRow();if(row<0)return;entries[size_t(row)].seconds=value;list->item(row)->setText(title(size_t(row)));updateTotal();});
     auto *actions=new QHBoxLayout;root->addLayout(actions);
-    auto addButton=[&](QString label,auto fn){auto *b=new QPushButton(label);actions->addWidget(b);QObject::connect(b,&QPushButton::clicked,&dialog,fn);};
+    auto addButton=[&](QString label,auto fn){auto *b=new QPushButton(label);actions->addWidget(b);QObject::connect(b,&QPushButton::clicked,&dialog,fn);return b;};
     addButton(T("+ PNG","+ PNG"),[&]{
         const auto paths=QFileDialog::getOpenFileNames(&dialog,T("Добавить кадры PNG","Add PNG frames"),{},"PNG (*.png)");
         const size_t count=entries.size()+size_t(paths.size());
@@ -213,7 +224,7 @@ std::optional<Animation> editAnimation(QWidget *parent,const Store &store,const 
         refresh(int(entries.size())-1);
     });
     auto move=[&](int delta){int row=list->currentRow(),next=row+delta;if(row<0||next<0||next>=int(entries.size()))return;std::swap(entries[size_t(row)],entries[size_t(next)]);refresh(next);};
-    addButton(T("Влево","Left"),[&]{move(-1);});addButton(T("Вправо","Right"),[&]{move(1);});
+    addButton(T("Влево","Left"),[&]{move(-1);})->setToolTip(T("Переместить кадр на одну позицию раньше.","Move the frame one position earlier."));addButton(T("Вправо","Right"),[&]{move(1);})->setToolTip(T("Переместить кадр на одну позицию позже.","Move the frame one position later."));
     addButton(T("Удалить","Remove"),[&]{int row=list->currentRow();if(row<0)return;entries.erase(entries.begin()+row);refresh(row);});
     QTimer play;play.setSingleShot(true);
     QObject::connect(&play,&QTimer::timeout,&dialog,[&]{
@@ -224,7 +235,7 @@ std::optional<Animation> editAnimation(QWidget *parent,const Store &store,const 
         if(!current()||entries.size()>=maxAnimationFrames)return;
         int n=list->currentRow();auto copy=entries[n];entries.insert(entries.begin()+n+1,copy);refresh(n+1);
     });
-    addButton("▶ / ■",[&]{if(play.isActive())play.stop();else if(current())play.start(int(current()->seconds*1000));});
+    addButton("▶ / ■",[&]{if(play.isActive())play.stop();else if(current())play.start(int(current()->seconds*1000));})->setToolTip(T("Запустить или остановить циклический просмотр кадров.","Play or stop the looping frame preview."));
     auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);root->addWidget(buttons);
     QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     std::optional<Animation> result;

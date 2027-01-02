@@ -1,5 +1,11 @@
 # Changelog / История изменений
 
+## 2.4.2 · Spectrum
+
+[Цветовая шкала громкости, улучшенные подсказки и музыкальное движение / Volume gradient, clearer help and music-driven motion](docs/RELEASE-2.4.2.md)
+
+*Название: ChatGPT. Spectrum: единый цветовой спектр превращает громкость в наглядный ориентир. / Named by ChatGPT for the shared visual spectrum of volume.*
+
 ## 2.4.1-beta.4 · Resonance: Groove (pre-release)
 
 [Основной музыкальный ритм и непрерывное движение / Main beat tracking and continuous motion](docs/RELEASE-2.4.1-beta.4.md)

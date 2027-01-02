@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <QDialog>
 #include <QEnterEvent>
+#include <QFocusEvent>
 #include "../../src/animation_dialog.hpp"
 #include "../../src/i18n.hpp"
 #include <QTemporaryDir>
@@ -164,6 +165,15 @@ int main(int argc,char **argv){
         if(!check(tabs&&tabs->count()==3&&lib&&save&&nav&&manage&&strip&&gallery&&inspector&&library,26,"workspace widgets"))return;
         if(!check(tabs->currentIndex()==0&&strip->count()==2&&strip->tabText(0)=="★ Основная модель"&&!manage->isVisible(),16,"single expression strip on test page"))return;
         if(!check(engine.testDb.load()==-30&&!engine.preview().image.isNull(),6,"simulation slider"))return;
+        std::map<int,QString> colors;std::set<QString> unique;
+        for(int db=-60;db<=0;++db){
+            slider->setValue(db);
+            const auto color=slider->property("volumeColor").toString();
+            colors[db]=color;unique.insert(color);
+            if(!check(QColor(color).isValid()&&slider->styleSheet().contains(color),90,"per-dB slider color"))return;
+        }
+        if(!check(unique.size()==61&&colors[-60]=="#76a9fa"&&colors[0]=="#f2798a",91,"unique gradient endpoints"))return;
+        slider->setValue(-30);
         int lookCount=0;
         for(auto *b:dock->findChildren<QPushButton*>())if(b->text().endsWith("Demo"))++lookCount;
         if(!check(lookCount==1,22,"dock outfit unchanged"))return;
@@ -355,6 +365,12 @@ int main(int argc,char **argv){
                     if(popup->height()<bounds.height()+18)return false;
                     QEvent leave(QEvent::Leave);QApplication::sendEvent(tip,&leave);
                     if(popup->isVisible())return false;
+                    if(tip->focusPolicy()==Qt::NoFocus)return false;
+                    QFocusEvent focus(QEvent::FocusIn,Qt::TabFocusReason);QApplication::sendEvent(tip,&focus);
+                    if(!popup->isVisible())return false;
+                    QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(tip,&esc);
+                    if(popup->isVisible())return false;
+                    QFocusEvent blur(QEvent::FocusOut,Qt::TabFocusReason);QApplication::sendEvent(tip,&blur);
                     descriptions.insert(desc);
                 }
                 return true;
@@ -367,7 +383,24 @@ int main(int argc,char **argv){
             };
             work->setCurrentIndex(0);flush();
             if(!inspect())return false;
+            auto *testSlider=w.findChild<QSlider*>("simulation");if(!testSlider||testSlider->toolTip().isEmpty())return false;
+            testSlider->setValue(-30);flush();
+            const auto suffix=QString("%1-%2x%3-context.png").arg(englishUi?"en":"ru").arg(w.width()).arg(w.height());
+            if(!w.grab().save("qa-volume-preview-"+suffix))return false;
             work->setCurrentIndex(1);flush();
+            navigation->setCurrentIndex(0);flush();
+            int markerCount=0;
+            for(auto *b:w.findChildren<QPushButton*>("voiceLevel"))if(b->isVisible()){
+                const int db=b->property("volumeDb").toInt();
+                if(!colors.count(db)||b->property("volumeColor").toString()!=colors.at(db)||!b->styleSheet().contains(colors.at(db))||b->toolTip().isEmpty())return false;
+                ++markerCount;
+            }
+            if(markerCount<2)return false;
+            auto *scale=w.findChild<QPushButton*>("toggleScale");MeterWidget *meter=nullptr;for(auto *child:w.findChildren<QWidget*>())if(auto *m=dynamic_cast<MeterWidget*>(child)){meter=m;break;}
+            if(!scale||!meter)return false;
+            if(meter->isHidden())scale->click();flush();
+            if(!meter->isVisible()||!w.grab().save("qa-volume-markers-"+suffix)||!inspect())return false;
+            scale->click();flush();
             auto *management=w.findChild<QPushButton*>("manageEmotions");
             if(!management||!management->isVisible())return false;
             if(!management->isChecked())management->click();flush();

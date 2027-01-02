@@ -3,9 +3,10 @@
 namespace mizer {
 // Keep individual UTF-8 string literals below MSVC's 16380-byte limit.
 inline const char *faqHtml=R"FAQ(
-<h2>Редактор: Context Shift</h2>
+<h2>Редактор модели</h2>
 <p><b>Предпросмотр</b> позволяет временно проверить эмоции, громкость, слои, анимации и сочетания. Эти действия не меняют сохранённую модель и эфир. Сброс теста возвращает исходное состояние. Для изменения модели откройте <b>Настройки модели</b>. Основная модель и эмоции расположены в одной строке. <b>Настройки плагина</b> содержат язык, обновления, FAQ и ресурсы.</p>
 <p>Уровни громкости содержат спрайты и свои IDLE; эффекты и голос настраиваются для выбранного состояния. В Частях модели и Аксессуарах откройте нужную карточку. Постоянный цикл и отдельные события находятся внутри Анимации слоя. Образы создаются и редактируются только в Настройки модели → Общее → Образы.</p>
+<p>Цвет каждой метки соответствует её порогу на единой шкале −60…0 дБ: от синего к красно-розовому. Ползунок теста меняет цвет по текущему значению. Наведите мышь на знак вопроса или выберите его клавишей Tab; Esc закрывает подсказку.</p>
 <h2>Части модели</h2>
 <p>Добавьте отдельные PNG, укажите, к чему прикрепить объект и задайте ось от нижнего центра холста. Скопируйте кадр и измените X, Y, масштаб или поворот. Поза меняется на границе кадра. Для синхронного движения задайте одинаковую длину циклов. Чтобы наследовать движение скрытого прикреплённого объекта, включите соответствующую настройку части.</p>
 <p>При потере PNG отмените сохранение для ручного восстановления.</p>
@@ -53,9 +54,10 @@ R"FAQ(<h2>Язык</h2>
 <hr><p><b>OBS-PNG-Mizer</b> · Идея и проект: CrazySlM. Реализация и документация совместно с ChatGPT (OpenAI). GPL-2.0-or-later.</p>
 )FAQ";
 inline const char *faqHtmlEn=R"FAQ(
-<h2>Editor: Context Shift</h2>
+<h2>Model editor</h2>
 <p><b>Preview</b> temporarily tests expressions, volume, layers, animations and combinations. Test actions do not change the saved model or live OBS sources. Reset test restores the initial state. Edit in <b>Model settings</b>. The base model and expressions share one strip. <b>Plugin settings</b> contains language, updates, FAQ and resources.</p>
 <p>Voice levels contain their own sprites and idle events; Effects and voice applies to the selected state. Under Model parts or Accessories, expand a card, then Layer animation to edit the continuous loop or individual events. Create and edit looks only in Model settings → General → Looks.</p>
+<p>Each marker color corresponds to its threshold on the common −60 to 0 dB scale, from blue to rose. The test slider changes color with its current value. Hover a question mark or focus it with Tab; Esc dismisses the help.</p>
 <h2>Model parts</h2>
 <p>Add PNG parts, choose a parent and set the pivot relative to the bottom centre. Duplicate frames and edit offset, rotation and scale. The pose changes at frame boundaries. Enable Follow hidden parent to inherit motion when the parent is hidden. If a PNG is missing, cancel saving to restore it manually.</p>
 <h2>First run</h2>

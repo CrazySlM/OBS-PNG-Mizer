@@ -178,6 +178,7 @@ private:
     void addEmotion();
     void updateActivity();
     void refreshMarks();
+    void refreshSimulationColor(int db);
     void refreshCanvas();
     void applyCanvas();
     void canvasFromPng();
