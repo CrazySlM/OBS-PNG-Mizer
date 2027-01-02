@@ -1,0 +1,93 @@
+name: Repackage published 2.4.2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/repack-2.4.2.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-2.4.2-repackage
+  cancel-in-progress: false
+
+jobs:
+  repackage:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Repackage exact published binary and matching source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v2.4.2
+          ASSET: OBS-PNG-Mizer-v2.4.2-obs-33.0.3-windows-x64.zip
+          SOURCE: OBS-PNG-Mizer-v2.4.2-source.zip
+          ORIGINAL_SHA: fe723a9f4aec6d1df5f9939e43dcb9e3a46b09056c7928e47b2db535d608ea45
+          SOURCE_COMMIT: 2efed0424a3e2ec39503ed6cfce7680929520cb4
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/repack"
+          mkdir -p "$work"/{original,new,check}
+          api="repos/$GITHUB_REPOSITORY/releases"
+          release="$(gh api "$api/tags/$TAG")"
+          test "$(jq -r '.draft or .prerelease' <<<"$release")" = false
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE_COMMIT"
+          old_id="$(jq -er --arg name "$ASSET" '.assets[] | select(.name==$name) | .id' <<<"$release")"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --dir "$work/original"
+          if ! (cd "$work/original" && echo "$ORIGINAL_SHA  $ASSET" | sha256sum --check); then
+            # A previously completed run must not mutate the replacement again.
+            python scripts/package_release.py verify "$work/original/$ASSET"
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$SOURCE" --dir "$work/check"
+            echo "Already repackaged; no changes made."
+            exit 0
+          fi
+          python scripts/package_release.py repack "$work/original/$ASSET" "$work/new/$ASSET" "$work/new/$SOURCE"
+          python - "$work" "$ASSET" "$SOURCE" "$SOURCE_COMMIT" <<'PY'
+          import sys, pathlib, zipfile
+          root, asset, source, commit = sys.argv[1:]
+          root = pathlib.Path(root)
+          with zipfile.ZipFile(root/"original"/asset) as old, zipfile.ZipFile(root/"new"/asset) as new, zipfile.ZipFile(root/"new"/source) as src:
+              assert old.read("obs-plugins/64bit/obs-png-mizer.dll") == new.read("obs-png-mizer/obs-png-mizer.dll")
+              assert old.read("source.zip") == (root/"new"/source).read_bytes()
+              assert src.comment.decode() == commit
+              for n in new.namelist():
+                  if n.startswith("obs-png-mizer/data/"):
+                      assert new.read(n) == old.read(n.replace("obs-png-mizer/data/", "data/obs-plugins/obs-png-mizer/"))
+          PY
+          # Publish corresponding source before replacing the installer.
+          if ! jq -e --arg name "$SOURCE" '.assets[] | select(.name==$name)' <<<"$release" >/dev/null; then
+            gh release upload "$TAG" "$work/new/$SOURCE" --repo "$GITHUB_REPOSITORY"
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$SOURCE" --dir "$work/check"
+          cmp "$work/new/$SOURCE" "$work/check/$SOURCE"
+
+          # Preserve the old asset until the new archive has been downloaded
+          # and verified. Keep its original public filename for existing links.
+          backup="${ASSET%.zip}-legacy-backup.zip"
+          gh api --method PATCH "$api/assets/$old_id" -f name="$backup" >/dev/null
+          restore() {
+            local rc=$?
+            if [[ "$rc" != 0 ]]; then
+              echo "Replacement failed; restoring original download."
+              local new_id
+              new_id="$(gh api "$api/tags/$TAG" | jq -r --arg name "$ASSET" '.assets[] | select(.name==$name) | .id')"
+              if [[ -n "$new_id" ]]; then
+                gh api --method DELETE "$api/assets/$new_id" || true
+              fi
+              gh api --method PATCH "$api/assets/$old_id" -f name="$ASSET" || true
+            fi
+          }
+          trap restore EXIT
+          gh release upload "$TAG" "$work/new/$ASSET" --repo "$GITHUB_REPOSITORY"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --dir "$work/check"
+          cmp "$work/new/$ASSET" "$work/check/$ASSET"
+          python scripts/package_release.py verify "$work/check/$ASSET"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file docs/RELEASE-2.4.2.md
+          trap - EXIT
+          gh api --method DELETE "$api/assets/$old_id"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,tagName,assets

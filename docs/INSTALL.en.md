@@ -1,19 +1,13 @@
 # Installing OBS-PNG-Mizer for Windows x64
 
-1. Close OBS Studio.
-2. Download OBS-PNG-Mizer-v2.4.2-obs-33.0.3-windows-x64.zip from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases). If using the Actions artifact instead, extract the inner ZIP first. Extract the release ZIP.
-3. Copy its obs-plugins and data folders into the OBS installation root (usually C:\Program Files\obs-studio). Merge the folders; administrator permission may be required.
-4. Start OBS 33.0.3, add an OBS-PNG-Mizer source, then open Tools → OBS-PNG-Mizer.
-5. Choose the model and audio input in OBS source properties. In Model settings → Voice levels, add base PNGs and thresholds. Use Idle and reactions within each level for timers. Configure breathing and shake in Effects and voice.
-6. In Model settings → General → Source size, set width and height independently (16–4096 px). Alternatively select Size from silent PNG. Images are fit without stretching, aligned bottom-center, with transparent padding. Wait for texture loading. Existing models default to 512×512. Review the scene transform when changing dimensions.
-7. Select English, Russian or Auto (OBS) under Plugin settings → General and restart OBS to apply the selection. Native OBS/system dialogs may follow the host language.
-8. Use the + button next to Base model in Model settings to create an emotion. Choose it in the same strip to edit voice PNGs and inheritance. Assign separate toggle and hold keys via OBS Settings → Hotkeys, search for PNG-Mizer.
+The [READ ME](README-RELEASE.txt) (English and Russian, included in the release ZIP) explains every step, for regular OBS, Steam, portable installs and OBS 32.
 
-The FAQ in Plugin settings → General and hover question marks explain the controls. Model changes appear live and Save persists them. Preview quick actions affect only the editor; live controls remain in the OBS dock.
+1. Close OBS Studio. Download and extract the Windows x64 plugin ZIP from [Releases](https://github.com/CrazySlM/OBS-PNG-Mizer/releases).
+2. OBS 33+: copy the entire obs-png-mizer folder into `%ProgramData%\obs-studio\plugins`. Create plugins if needed. For OBS 32 or portable OBS, follow the separate instructions in the READ ME.
+3. If migrating an older installation, back up only the previous plugin files outside OBS as described in the READ ME. Never remove the user configuration.
+4. Start OBS, add an OBS-PNG-Mizer source, choose model and audio in its properties, and open Tools → OBS-PNG-Mizer.
 
-## Update / uninstall
-
-With OBS closed, replace the plugin files; model settings remain in the OBS user configuration directory. Back up that directory before testing an update. If OBS fails to launch, remove obs-plugins/64bit/obs-png-mizer.dll and data/obs-plugins/obs-png-mizer from the OBS installation. Do not delete model settings unless you intend to remove them. OBS logs are available under Help → Log Files.
+Test off-stream. For updates and removal, see the READ ME. OBS logs are available under Help → Log Files.
 
 ## Runtime validation
 

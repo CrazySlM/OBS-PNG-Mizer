@@ -10,7 +10,7 @@
 - В стабильный выпуск вошло музыкальное движение из серии Resonance: пульсация или покачивание по отдельному аудиоисточнику OBS, регулируемые направление, амплитуда и точка вращения; детектор основного ритма с устойчивой оценкой темпа и фазы.
 - Совместимость с моделями формата 13 сохранена. Тесты предпросмотра не меняют эфир или сохранённую модель.
 
-Установка: распакуйте ZIP, скопируйте папки obs-plugins и data в каталог OBS при закрытой программе. [Подробнее](INSTALL.md).
+**Установка (обновлённая упаковка):** распакуйте ZIP и откройте файл README - ПРОЧИТАЙ МЕНЯ.txt. В OBS 33+ при закрытой программе скопируйте целиком папку obs-png-mizer в %ProgramData%/obs-studio/plugins. Инструкция содержит отдельные шаги для обычной, Steam- и переносной установки, OBS 32, обновления и поиска папки OBS. Исходники доступны отдельным ZIP на этой странице. DLL не изменена, версия и тег остаются прежними.
 
 ## English
 
@@ -20,6 +20,6 @@
 - Graduates the Resonance beta series: whole-model pulse or sway from a separate OBS audio source, configurable direction, amount and pivot, with main-beat tempo and phase tracking.
 - Model schema 13 remains compatible; preview tests do not alter live output or saved models.
 
-[Installation](INSTALL.en.md).
+**Installation (repackaged):** extract the ZIP and open README - ПРОЧИТАЙ МЕНЯ.txt (English instructions below Russian). On OBS 33+, close OBS and copy the entire obs-png-mizer folder into %ProgramData%/obs-studio/plugins. The instructions cover regular, Steam, portable and legacy OBS 32 installations, updates and folder lookup. Corresponding source is available as a separate ZIP on this release page. The DLL and release tag are unchanged.
 
 *Название / Named by: ChatGPT. Spectrum — единая цветовая шкала громкости / the shared visual spectrum of volume.*
