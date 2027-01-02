@@ -1,0 +1,33 @@
+name: Bilingual release 2.4.2 label
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/bilingual-release-2.4.2.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  label:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set bilingual label without changing the file
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v2.4.2
+          ASSET: Plugin-v-etom-arhive-2.4.2.zip
+          DIGEST: sha256:e6d58c04844252ff804ea98ee27242f20d0e4dcf349fc70e4ec0bbba3eabee01
+        shell: bash
+        run: |
+          set -euo pipefail
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")"
+          test "$(jq -r '.draft or .prerelease' <<<"$release")" = false
+          test "$(jq -er --arg asset "$ASSET" '.assets[] | select(.name==$asset) | .digest' <<<"$release")" = "$DIGEST"
+          updated="$(bash scripts/name_release_asset.sh "$TAG" "$ASSET")"
+          test "$(jq -er .digest <<<"$updated")" = "$DIGEST"
+          jq '{name,label,digest,browser_download_url}' <<<"$updated"

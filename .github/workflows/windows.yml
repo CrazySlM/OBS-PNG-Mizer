@@ -174,8 +174,8 @@ jobs:
           else
             git archive --format=zip --output=dist/OBS-PNG-Mizer-v2.4.2-source.zip HEAD
             tag=v2.4.2
-            asset="Plugin-v-etom-arhive-${tag#v}.zip"
-            label="Плагин в этом архиве ${tag#v}.zip"
+            asset="Plugin-here-${tag#v}.zip"
+            label="Плагин тут / Plugin here ${tag#v}.zip"
             cp dist/OBS-PNG-Mizer-v2.4.2-obs-33.0.3-windows-x64.zip "dist/$asset"
             gh release create "$tag" "dist/$asset#$label" dist/OBS-PNG-Mizer-v2.4.2-source.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "OBS-PNG-Mizer v2.4.2 · Spectrum" --notes-file docs/RELEASE-2.4.2.md
             bash scripts/name_release_asset.sh "$tag" "$asset"
