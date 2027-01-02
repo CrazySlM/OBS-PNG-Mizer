@@ -7,7 +7,9 @@ Windows 10/11, OBS Studio x64
 ========================================
 
 1. На странице релиза GitHub скачайте архив с названием
-   OBS-PNG-Mizer-...-windows-x64.zip.
+   "Плагин в этом архиве" с номером версии (ZIP).
+   Если GitHub сохраняет техническое имя файла, ориентируйтесь
+   на название на странице релиза.
    Архивы с пометкой source или Source code скачивать не нужно:
    это исходный код для разработчиков, а не установщик.
 2. Закройте OBS Studio. Если OBS запущен через Steam, закройте
@@ -182,8 +184,8 @@ https://github.com/CrazySlM/OBS-PNG-Mizer/releases
 ENGLISH | READ ME
 ========================================
 
-1. Download the Windows x64 plugin ZIP from GitHub Releases
-   (not Source code). Close OBS, right-click the ZIP, select
+1. Download the plugin ZIP labelled "Плагин в этом архиве"
+   followed by the version (not Source code). Close OBS, right-click the ZIP, select
    Extract All, and open the extracted folder.
 2. OBS 33+ (both regular and Steam, non-portable):
    Press Win+E, then Ctrl+L, type %ProgramData%\obs-studio

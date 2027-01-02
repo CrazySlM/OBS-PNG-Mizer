@@ -1,0 +1,73 @@
+name: Name published 2.4.2 archive
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/name-release-2.4.2.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-2.4.2-name
+  cancel-in-progress: false
+
+jobs:
+  rename:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Rename the installer and refresh the README without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v2.4.2
+          OLD: OBS-PNG-Mizer-v2.4.2-obs-33.0.3-windows-x64.zip
+          NEW: Plugin-v-etom-arhive-2.4.2.zip
+          LABEL: Плагин в этом архиве 2.4.2.zip
+          SHA: 4afcfba0d2251526a5b23cf3074693f38ef4531098dc1af046a3c1d05c5cd03c
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+          release="$(gh api "$api/tags/$TAG")"
+          test "$(jq -r '.draft or .prerelease' <<<"$release")" = false
+          test "$(jq -r '.assets[] | select(.name=="OBS-PNG-Mizer-v2.4.2-source.zip") | .digest' <<<"$release")" = "sha256:7fa106160490e4d252b130ae097bde63b65d522033a68ed7bd46c966b3e5fef9"
+          work="$RUNNER_TEMP/name-release"
+          mkdir -p "$work"/{original,new,check}
+          old_id="$(jq -r --arg name "$OLD" '.assets[] | select(.name==$name) | .id' <<<"$release")"
+          if [[ -z "$old_id" ]]; then
+            # A completed run can be retried without modifying published files.
+            jq -e --arg label "$LABEL" '.assets[] | select(.label==$label and .state=="uploaded")' <<<"$release"
+            exit 0
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$OLD" --dir "$work/original"
+          (cd "$work/original" && echo "$SHA  $OLD" | sha256sum --check)
+          python - "$work" "$OLD" "$NEW" <<'PY'
+          import pathlib, sys, zipfile
+          root, old, new = sys.argv[1:]
+          root = pathlib.Path(root)
+          readme = pathlib.Path("docs/README-RELEASE.txt").read_text(encoding="utf-8").replace("\n", "\r\n").encode("utf-8-sig")
+          name = "README - ПРОЧИТАЙ МЕНЯ.txt"
+          with zipfile.ZipFile(root/"original"/old) as original, zipfile.ZipFile(root/"new"/new, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as output:
+              assert name in original.namelist()
+              for entry in original.infolist():
+                  output.writestr(entry, readme if entry.filename == name else original.read(entry.filename), compresslevel=9)
+          with zipfile.ZipFile(root/"original"/old) as original, zipfile.ZipFile(root/"new"/new) as output:
+              assert original.namelist() == output.namelist()
+              for entry in original.namelist():
+                  if entry != name:
+                      assert original.read(entry) == output.read(entry)
+          PY
+          python scripts/package_release.py verify "$work/new/$NEW"
+          # Upload and verify the replacement before deleting the original.
+          gh release upload "$TAG" "$work/new/$NEW#$LABEL" --repo "$GITHUB_REPOSITORY"
+          details="$(bash scripts/name_release_asset.sh "$TAG" "$NEW")"
+          actual="$(jq -er .name <<<"$details")"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$actual" --dir "$work/check"
+          cmp "$work/new/$NEW" "$work/check/$actual"
+          python scripts/package_release.py verify "$work/check/$actual"
+          gh api --method DELETE "$api/assets/$old_id"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,tagName,isPrerelease,assets

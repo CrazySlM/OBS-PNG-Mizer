@@ -173,7 +173,12 @@ jobs:
             echo "Release already exists; not overwriting published artifacts."
           else
             git archive --format=zip --output=dist/OBS-PNG-Mizer-v2.4.2-source.zip HEAD
-            gh release create v2.4.2 dist/OBS-PNG-Mizer-v2.4.2-obs-33.0.3-windows-x64.zip dist/OBS-PNG-Mizer-v2.4.2-source.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "OBS-PNG-Mizer v2.4.2 · Spectrum" --notes-file docs/RELEASE-2.4.2.md
+            tag=v2.4.2
+            asset="Plugin-v-etom-arhive-${tag#v}.zip"
+            label="Плагин в этом архиве ${tag#v}.zip"
+            cp dist/OBS-PNG-Mizer-v2.4.2-obs-33.0.3-windows-x64.zip "dist/$asset"
+            gh release create "$tag" "dist/$asset#$label" dist/OBS-PNG-Mizer-v2.4.2-source.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "OBS-PNG-Mizer v2.4.2 · Spectrum" --notes-file docs/RELEASE-2.4.2.md
+            bash scripts/name_release_asset.sh "$tag" "$asset"
           fi
           gh release view v2.4.2 --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,tagName,assets | tee release.json
           python -c 'import json; r=json.load(open("release.json")); assert not r["isPrerelease"] and r["tagName"]=="v2.4.2" and r["assets"]'
