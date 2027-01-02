@@ -109,6 +109,7 @@ struct Layer {
     Animation animation;
     double x=0,y=0,scale=1,angle=0;
     bool behind=false,enabled=false;
+    bool quickAccess=false; // Explicit standalone control in quick actions, not a visibility setting.
     LayerTrigger trigger=LayerTrigger::Manual;
     std::string emotionId; // Empty = base model.
     int minDb=-60,maxDb=0; // Inclusive active threshold (not raw microphone peak).

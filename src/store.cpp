@@ -80,7 +80,7 @@ QJsonObject encodeProfile(const VoiceProfile &m){
     return {{"smooth",m.smooth},{"release",m.release},{"hysteresis",m.hysteresis},{"levels",levels},{"effects",QJsonObject{{"breath",e.breath},{"shake",e.shake},
           {"breathPercent",e.breathPercent},{"breathPeriod",e.breathPeriod},{"shakePixels",e.shakePixels},{"shakeHz",e.shakeHz},{"shakeMode",e.shakeMode},{"breathMode",e.breathMode},{"breathAngle",e.breathAngle}}}};
 }
-QJsonObject encode(const Model &m){
+QJsonObject encode(const Model &m,bool ignoreQuickAccess=false){
     auto result=encodeProfile(m);
     result["schema"]=13;
     QJsonObject looks;
@@ -124,7 +124,7 @@ QJsonObject encode(const Model &m){
         layers.append(QJsonObject{{"group",qs(l.group)},{"exclusive",l.exclusive},{"locked",l.locked},
             {"followHidden",l.followHidden},{"anchors",anchors},{"part",l.part},{"parent",qs(l.parent)},{"pivotX",l.pivotX},{"pivotY",l.pivotY},{"restricted",l.restricted},{"markers",markers},{"poses",poses},{"contexts",contexts},{"events",events},
             {"followShake",l.followShake},{"followBreath",l.followBreath},{"followSway",l.followSway},
-            {"id",qs(l.id)},{"name",qs(l.name)},{"image",qs(l.image)},{"animation",encodeAnimation(l.animation)},{"x",l.x},{"y",l.y},{"scale",l.scale},{"angle",l.angle},{"behind",l.behind},{"enabled",l.enabled},{"trigger",int(l.trigger)},{"emotionId",qs(l.emotionId)},{"minDb",l.minDb},{"maxDb",l.maxDb}});
+            {"id",qs(l.id)},{"name",qs(l.name)},{"image",qs(l.image)},{"animation",encodeAnimation(l.animation)},{"x",l.x},{"y",l.y},{"scale",l.scale},{"angle",l.angle},{"behind",l.behind},{"enabled",l.enabled},{"quickAccess",!ignoreQuickAccess&&l.quickAccess},{"trigger",int(l.trigger)},{"emotionId",qs(l.emotionId)},{"minDb",l.minDb},{"maxDb",l.maxDb}});
     }
     result["layers"]=layers;return result;
 }
@@ -222,6 +222,7 @@ Model decode(const QString &key,const QJsonObject &o){
         l.image=safeImage(x.value("image"));l.animation=decodeAnimation(x.value("animation"));if(!l.animation.empty())l.image=l.animation.front().image;
         l.x=bounded(x,"x",0,-8192,8192);l.y=bounded(x,"y",0,-8192,8192);l.scale=bounded(x,"scale",1,.01,4);l.angle=bounded(x,"angle",0,-180,180);
         l.behind=x.value("behind").toBool();l.enabled=x.value("enabled").toBool();
+        l.quickAccess=x.value("quickAccess").toBool(false);
         if(schema>=8){
             l.trigger=LayerTrigger(int(bounded(x,"trigger",0,0,3)));
             l.emotionId=str(x.value("emotionId"));
@@ -292,7 +293,7 @@ std::vector<Model> Store::loadAll()const{
     return out;
 }
 bool Store::save(const Model &m)const{return QDir().mkpath(directory(m)+"/Images")&&write(directory(m)+"/model.json",encode(m));}
-bool Store::equivalent(const Model &a,const Model &b)const{return a.id==b.id&&encode(a)==encode(b);}
+bool Store::equivalent(const Model &a,const Model &b,bool ignoreQuickAccess)const{return a.id==b.id&&encode(a,ignoreQuickAccess)==encode(b,ignoreQuickAccess);}
 std::string Store::defaultAudio()const{return str(read(root_+"/settings.json").value("defaultAudio"));}
 bool Store::saveDefaultAudio(const std::string &uuid)const{
     auto settings=read(root_+"/settings.json");settings["defaultAudio"]=qs(uuid);return write(root_+"/settings.json",settings);

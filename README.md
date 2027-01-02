@@ -4,9 +4,13 @@
 
 A lightweight native PNGTuber plugin for OBS Studio, designed for streaming games on CPU-limited PCs. Models work offline. The GitHub release check at OBS startup is enabled by default. Disable it or opt into pre-releases under Plugin settings → General → Updates. Updates are installed manually.
 
-**Target for 2.4.2** is OBS Studio 33.0.3 on Windows 10/11 x64.
+**Target for 2.4.3** is OBS Studio 33.0.3 on Windows 10/11 x64.
 
 **Create an import-ready model with AI:** copy the [ready-to-use AI prompt](AI-PROMPT.md) into ChatGPT, Claude or another assistant along with your character reference.
+
+## 2.4.3 · Wardrobe
+
+[Wardrobe: saved looks and selected accessories in quick actions](docs/RELEASE-2.4.3.md) · MIZERPK1 schema 13
 
 ## 2.4.2 · Spectrum
 
@@ -102,7 +106,7 @@ GPL-2.0-or-later. See [LICENSE](LICENSE). The project may be used, modified and 
 
 - Model edits stay in a draft until Save is pressed. The live preview displays the saved model. Closing, switching or exporting asks whether to save or discard changes.
 - The Model tab provides a global default audio source for new/imported models. Existing models retain their own audio source.
-- Layers support PNG, GIF and frame sequences, position, scale, rotation, behind/front ordering, and initial visibility. They share the avatar's motion across all emotions and can be toggled simultaneously in the dock or using OBS toggle/hold hotkeys.
+- Layers support PNG, GIF and frame sequences, position, scale, rotation, behind/front ordering, and initial visibility. They share the avatar's motion across all emotions and can be toggled using OBS toggle/hold hotkeys. The Accessories & looks dock and preview list saved looks plus only individual items with Show in quick actions enabled under Activation conditions. All manual elements and the combination gallery remain in the look editor. Existing models retain their looks and hotkeys; opt in individual controls as needed.
 - Idle deletion is moved to the bottom and requires confirmation. Schema 7 packages include layers; schemas 4–6 remain importable. Older versions cannot import new packages.
 
 ### New in 0.9.0

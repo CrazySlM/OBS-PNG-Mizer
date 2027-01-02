@@ -5,6 +5,7 @@
 #include "animation_dialog.hpp"
 #include "canvas.hpp"
 #include <QGridLayout>
+#include <QDialog>
 #include <QImageReader>
 #include <QInputDialog>
 #include <QMessageBox>
@@ -81,7 +82,7 @@ void Window::changeMode(int next){
     if(next<0||next>2)return;
     QSettings prefs(store.root()+"/editor.ini",QSettings::IniFormat);
     if(isVisible())prefs.setValue("layout23/"+QString::number(mode),panes->saveState());
-    mode=next;galleryOpen=false;
+    mode=next;
     const bool settings=mode==1,plugin=mode==2;
     testLayerButtons.clear();
     if(mode!=0){panel(inspector);panel(gallery);artwork.clear();}
@@ -107,21 +108,10 @@ void Window::changeMode(int next){
         panes->setSizes({220,680,840,560,350});
     refreshStudio();updateActivity();
 }
-void Window::setGallery(bool open){
-    const int actionsWidth=inspector->width();
-    const int libraryWidth=libraryPane->isVisible()?libraryPane->width():0;
-    const int viewWidth=std::max(250,panes->width()-actionsWidth-libraryWidth-12);
-    galleryOpen=open&&mode==0;
-    if(galleryOpen)sheet=0;
-    gallery->setVisible(galleryOpen);stage->setVisible(mode!=2&&!galleryOpen);
-    panes->setSizes({libraryWidth,galleryOpen?viewWidth:0,galleryOpen?0:viewWidth,0,actionsWidth});
-    refreshStudio();
-}
 void Window::refreshStudio(){
     if(!workspace||draft.id.empty()||mode!=0||!isVisible())return;
     testLayerButtons.clear();auto *right=panel(inspector);
     showActions(right);right->addStretch();
-    if(galleryOpen){auto *grid=panel(gallery);showGallery(grid);grid->addStretch();}
 }
 QImage Window::sprite(const std::string &file){
     if(file.empty())return {};
@@ -132,9 +122,6 @@ QImage Window::sprite(const std::string &file){
     auto image=fitCanvas(reader.read(),size.width(),size.height());
     if(!image.isNull())artwork.insert(path,new QImage(image));
     return image;
-}
-std::set<std::string> Window::currentLook(){
-    return engine.outfit();
 }
 void Window::tryLook(const std::set<std::string> &ids){
     preview->previous=preview->data;
@@ -163,45 +150,58 @@ QPixmap Window::portrait(const std::set<std::string> &ids,int size){
     painter.drawImage(QRectF(0,0,draft.width,draft.height),sprite(base.image.empty()?voice.levels.front().image:base.image));
     draw(false);return icon;
 }
-void Window::showGallery(QVBoxLayout *grid){
-    auto sets=variants(draft);
-    auto chosen=currentLook();
-    // Mixed radix enumeration keeps the number of rendered previews bounded.
+std::optional<std::set<std::string>> Window::chooseCombination(QWidget *parent,const std::set<std::string> &chosen){
+    const auto sets=variants(draft);
+    if(sets.empty())return std::nullopt;
     size_t count=1;
-    for(auto &group:sets){
+    for(const auto &group:sets){
         if(count>std::numeric_limits<size_t>::max()/group.size()){
             count=std::numeric_limits<size_t>::max();break;
         }
         count*=group.size();
     }
     constexpr size_t perPage=20;
-    sheet=std::min(sheet,(count-1)/perPage);
+    size_t sheet=0;
+    std::optional<std::set<std::string>> result;
+    QDialog dialog(parent);dialog.setWindowTitle(T("Сочетания образов","Look combinations"));dialog.resize(780,600);
+    auto *grid=new QVBoxLayout(&dialog);
     auto *bar=row(grid);
-    label(bar,T("Примерка сочетаний","Try combinations")+"  ·  "+QString::number(qulonglong(count)),17);
-    bar->addStretch();
-    auto *previous=action(bar,"‹",[this]{if(sheet)--sheet;refreshStudio();});previous->setEnabled(sheet>0);previous->setToolTip(T("Предыдущая страница сочетаний.","Previous combinations page."));
-    label(bar,QString("%1 / %2").arg(qulonglong(sheet+1)).arg(qulonglong(1+(count-1)/perPage)));
-    auto *next=action(bar,"›",[this]{++sheet;refreshStudio();});next->setEnabled(sheet<(count-1)/perPage);next->setToolTip(T("Следующая страница сочетаний.","Next combinations page."));
-    auto *tiles=new QGridLayout;grid->addLayout(tiles);tiles->setSpacing(9);
-    auto start=sheet*perPage;
-    for(size_t i=0;i<std::min(perPage,count-start);++i){
-        auto ids=chosen;auto cursor=start+i;QStringList names;
-        for(auto it=sets.rbegin();it!=sets.rend();++it){
-            for(auto index:*it)ids.erase(draft.layers[index].id);
-            auto &v=draft.layers[it->at(cursor%it->size())];cursor/=it->size();
-            ids.insert(v.id);names.prepend(str(v.name));
+    label(bar,T("Сочетания","Combinations")+"  ·  "+QString::number(qulonglong(count)),17);bar->addStretch();
+    auto *previous=new QPushButton("‹");bar->addWidget(previous);
+    previous->setToolTip(T("Предыдущая страница сочетаний.","Previous combinations page."));
+    auto *page=label(bar,QString());
+    auto *next=new QPushButton("›");bar->addWidget(next);
+    next->setToolTip(T("Следующая страница сочетаний.","Next combinations page."));
+    auto *scroll=new QScrollArea;scroll->setWidgetResizable(true);grid->addWidget(scroll);
+    auto *body=new QWidget;scroll->setWidget(body);auto *tiles=new QGridLayout(body);tiles->setSpacing(9);
+    auto populate=[&]{
+        while(auto *item=tiles->takeAt(0)){delete item->widget();delete item;}
+        page->setText(QString("%1 / %2").arg(qulonglong(sheet+1)).arg(qulonglong(1+(count-1)/perPage)));
+        previous->setEnabled(sheet>0);next->setEnabled(sheet<(count-1)/perPage);
+        const auto start=sheet*perPage;
+        for(size_t i=0;i<std::min(perPage,count-start);++i){
+            auto ids=chosen;auto cursor=start+i;QStringList names;
+            for(auto it=sets.rbegin();it!=sets.rend();++it){
+                for(auto index:*it)ids.erase(draft.layers[index].id);
+                const auto &v=draft.layers[it->at(cursor%it->size())];cursor/=it->size();
+                ids.insert(v.id);names.prepend(str(v.name));
+            }
+            auto *button=new QPushButton;button->setObjectName("combination");
+            button->setToolTip(names.join(" · ")+"\n"+T("Выбрать сочетание для текущего образа.","Choose this combination for the current look."));
+            button->setIcon(portrait(ids,192));button->setIconSize({150,150});
+            button->setMinimumSize(86,120);button->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+            button->setCheckable(true);button->setChecked(ids==chosen);
+            tiles->addWidget(button,int(i/4),int(i%4));
+            connect(button,&QPushButton::clicked,&dialog,[&,ids]{result=ids;dialog.accept();});
         }
-        auto *button=new QPushButton;button->setObjectName("combination");button->setToolTip(names.join(" · ")+"\n"+T("Примерить сочетание только в предпросмотре.","Try this combination in preview only."));
-        button->setIcon(portrait(ids,192));button->setIconSize({150,150});button->setMinimumSize(86,120);
-        button->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
-        button->setCheckable(true);button->setChecked(ids==chosen);
-        tiles->addWidget(button,int(i/4),int(i%4));
-        connect(button,&QPushButton::clicked,button,[this,ids]{
-            tryLook(ids);setGallery(false);
-        });
-    }
-    if(sets.empty())label(grid,T("Группы с одним вариантом настраиваются в настройках частей и аксессуаров.",
-        "Configure exclusive groups in model settings, under parts or accessories."));
+        scroll->verticalScrollBar()->setValue(0);
+    };
+    connect(previous,&QPushButton::clicked,&dialog,[&]{if(sheet){--sheet;populate();}});
+    connect(next,&QPushButton::clicked,&dialog,[&]{if(sheet<(count-1)/perPage){++sheet;populate();}});
+    action(grid,T("Отмена","Cancel"),[&]{dialog.reject();});
+    populate();
+    if(dialog.exec()!=QDialog::Accepted)return std::nullopt;
+    return result;
 }
 void Window::syncTestButtons(){
     if(testLayerButtons.empty())return;
@@ -238,31 +238,20 @@ void Window::showActions(QVBoxLayout *right){
         fold->setText((fold->isChecked()?"▾  ":"▸  ")+title+" ("+QString::number(count)+")");
         return layout;
     };
-    if(!draft.layers.empty()){
+    const auto itemCount=std::count_if(draft.layers.begin(),draft.layers.end(),[](const Layer &l){return l.quickAccess;});
+    if(itemCount){
         auto active=engine.activeLayers();
-        auto *layers=block(T("Слои","Layers"),"layers",int(draft.layers.size()));
-        std::vector<std::pair<QString,std::vector<size_t>>> groups;
-        std::map<std::string,size_t> indices;
-        for(size_t i=0;i<draft.layers.size();++i){
-            const auto &l=draft.layers[i];
-            auto key=l.group.empty()?(l.part?"0":"1"):"2"+l.group;
-            if(indices.emplace(key,groups.size()).second)
-                groups.push_back({l.group.empty()?(l.part?T("Части","Parts"):T("Аксессуары","Accessories")):str(l.group),{}});
-            groups[indices.at(key)].second.push_back(i);
-        }
-        for(const auto &entry:groups){
-            label(layers,entry.first,14);
-            for(auto i:entry.second){
-                const auto &l=draft.layers[i];
-                auto *b=action(layers,str(l.name),[this,id=l.id]{
-                    preview->previous=preview->data;engine.toggleLayer(draft.id,id);syncTestButtons();
-                });
-                b->setObjectName("testLayer_"+str(l.id));
-                auto img=sprite(l.image);if(!img.isNull())img=img.copy(textureBounds(img));
-                tile(b,QPixmap::fromImage(img),active.count(l.id)!=0);
-                b->setToolTip(str(l.name)+" · "+T("Переключить видимость только в предпросмотре","Toggle visibility in preview only"));
-                testLayerButtons.emplace(l.id,b);
-            }
+        auto *layers=block(T("Аксессуары","Accessories"),"layers",int(itemCount));
+        for(const auto &l:draft.layers){
+            if(!l.quickAccess)continue;
+            auto *b=action(layers,str(l.name),[this,id=l.id]{
+                preview->previous=preview->data;engine.toggleLayer(draft.id,id);syncTestButtons();
+            });
+            b->setObjectName("testLayer_"+str(l.id));
+            auto img=sprite(l.image);if(!img.isNull())img=img.copy(textureBounds(img));
+            tile(b,QPixmap::fromImage(img),active.count(l.id)!=0);
+            b->setToolTip(str(l.name)+" · "+T("Переключить видимость только в предпросмотре","Toggle visibility in preview only"));
+            testLayerButtons.emplace(l.id,b);
         }
     }
     auto id=sub()?sub()->id:std::string{};
@@ -289,15 +278,16 @@ void Window::showActions(QVBoxLayout *right){
             });test->setObjectName("testEvent_"+str(v.id)+"_"+QString::number(qulonglong(j)));test->setToolTip(T("Проверить событие слоя в текущем состоянии и громкости, без изменения эфира.","Test the layer event at the current state and volume without changing live output."));
         }
     }
-    if(!draft.looks.empty()||!variants(draft).empty()){
+    if(!draft.looks.empty()){
         auto *looks=block(T("Образы","Looks"),"looks",int(draft.looks.size()));
-        for(const auto &[name,ids]:draft.looks)
-            action(looks,str(name),[this,ids]{tryLook(ids);if(galleryOpen)refreshStudio();});
-        if(!variants(draft).empty())
-            action(looks,galleryOpen?T("Вернуться к модели","Back to model"):T("Сочетания…","Combinations…"),
-                [this]{setGallery(!galleryOpen);})->setObjectName("testCombinations");
+        for(const auto &[name,ids]:draft.looks){
+            auto *b=action(looks,str(name),[this,ids]{tryLook(ids);});
+            b->setObjectName("testLook");b->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+            b->setToolTip(str(name)+" · "+T("Примерить сохранённый образ только в предпросмотре.","Try the saved look in preview only."));
+        }
     }
-    if(draft.layers.empty()&&!count&&draft.looks.empty())
-        label(right,T("Добавьте спрайты и анимации в настройках модели.","Add sprites and animations in model settings."));
+    if(!itemCount&&!count&&draft.looks.empty())
+        label(right,T("Создайте образы или включите быстрые действия для отдельных объектов в настройках модели.",
+                      "Create looks or enable quick actions for individual objects in model settings."));
 }
 }

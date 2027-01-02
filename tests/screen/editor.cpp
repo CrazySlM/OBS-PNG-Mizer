@@ -12,6 +12,9 @@
 #include <QTimer>
 #include <QDir>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
 #include <QTabBar>
 #include <QImageReader>
 #include <QDebug>
@@ -33,6 +36,7 @@ namespace {
 struct PreviewActions {
     Engine *idleEngine=nullptr,*eventEngine=nullptr;
     bool idleForced=false;
+    size_t modelBinds=0;
     int idleDb=0;
     std::string idleName,eventId;
     size_t eventIndex=0;
@@ -41,7 +45,7 @@ struct PreviewActions {
 Engine::Engine()=default;
 Engine::~Engine()=default;
 void Engine::setModel(Model m,QString dir){
-    layerPlayer.bind(current.model,m);current={m,dir,1};selection.validate(current.model);
+    ++actions.modelBinds;layerPlayer.bind(current.model,m);current={m,dir,1};selection.validate(current.model);
 }
 void Engine::reconnectAudio(){}
 void Engine::configureMusic(const MusicSettings&){}
@@ -103,7 +107,7 @@ int main(int argc,char **argv){
         }
         QStringList names{"Антенна","Наушники","Ободок","Воротник","Шарф","Подвеска","Значок"};
         for(int k=0;k<names.size();++k){
-            Layer l;l.id="piece"+std::to_string(k);l.name=names[k].toStdString();l.enabled=k==0||k==3||k==6;l.part=k<6;
+            Layer l;l.id="piece"+std::to_string(k);l.name=names[k].toStdString();l.enabled=k==0||k==3||k==6;l.part=k<6;l.quickAccess=n==1&&k==6;
             l.group=k<3?"Головной убор":k<6?"Одежда":"Аксессуары";l.exclusive=k<6;
             QImage sprite(512,512,QImage::Format_ARGB32_Premultiplied);sprite.fill(Qt::transparent);
             QPainter brush(&sprite);brush.setRenderHint(QPainter::Antialiasing);
@@ -122,8 +126,21 @@ int main(int argc,char **argv){
         }
         Idle idle;idle.name="Проверка моргания";idle.image=m.levels[0].image;idle.enabled=false;idle.button=false;m.levels[2].idle.push_back(idle);
         Submodel em;em.id="happy";em.name="Радость";syncMarkers(m,em);m.submodels.push_back(em);
-        m.looks["Demo"]={"piece0","piece3","piece6"};
+        if(n==1)m.looks["Demo"]={"piece0","piece3","piece6"};
+        else for(int i=0;i<40;++i){
+            Layer extra;extra.id="extra"+std::to_string(i);extra.name="Construction layer "+std::to_string(i);
+            extra.image=m.layers.front().image;m.layers.push_back(extra);
+        }
         if(!store.save(m))return 4;
+        if(n==2){
+            // Simulate a model saved by the previous version: the optional key did not exist.
+            QFile file(store.directory(m)+"/model.json");if(!file.open(QIODevice::ReadOnly))return 92;
+            auto json=QJsonDocument::fromJson(file.readAll()).object();file.close();
+            QJsonArray layers;for(auto v:json["layers"].toArray()){auto item=v.toObject();item.remove("quickAccess");layers.append(item);}
+            json["layers"]=layers;
+            if(!file.open(QIODevice::WriteOnly|QIODevice::Truncate))return 92;
+            if(file.write(QJsonDocument(json).toJson())<0)return 92;
+        }
         if(n==1)store.saveActive(m.id);
     }
     // A mock OBS source catches any preview action that accidentally reaches a live source.
@@ -133,7 +150,12 @@ int main(int argc,char **argv){
     const auto initial=*fixtureIt;
     auto source=std::make_shared<Output>();source->uuid="qa-source";source->model=initial.id;source->name="QA OBS source";
     source->player->setModel(initial,store.directory(initial)+"/Images");
-    {std::lock_guard guard(outputs.lock);outputs.sources.push_back(source);}
+    auto other=std::find_if(baseline.begin(),baseline.end(),[&](const auto &m){return m.id!=initial.id;});
+    if(other==baseline.end()||other->layers.size()!=47||std::any_of(other->layers.begin(),other->layers.end(),[](const Layer &l){return l.quickAccess;}))return 93;
+    if(!initial.layers.back().quickAccess||initial.looks.at("Demo")!=std::set<std::string>{"piece0","piece3","piece6"})return 94;
+    auto secondSource=std::make_shared<Output>();secondSource->uuid="qa-source-legacy";secondSource->model=other->id;secondSource->name="QA legacy source";
+    secondSource->player->setModel(*other,store.directory(*other)+"/Images");
+    {std::lock_guard guard(outputs.lock);outputs.sources.push_back(source);outputs.sources.push_back(secondSource);}
     Engine engine;Window window(engine,store,nullptr);window.resize(1460,850);window.show();
     const auto flush=[](){QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);QApplication::processEvents();};
     flush();
@@ -174,9 +196,24 @@ int main(int argc,char **argv){
         }
         if(!check(unique.size()==61&&colors[-60]=="#76a9fa"&&colors[0]=="#f2798a",91,"unique gradient endpoints"))return;
         slider->setValue(-30);
-        int lookCount=0;
-        for(auto *b:dock->findChildren<QPushButton*>())if(b->text().endsWith("Demo"))++lookCount;
-        if(!check(lookCount==1,22,"dock outfit unchanged"))return;
+        auto *dockLook=visibleNamed("dockLook",dock.get());
+        auto *dockItem=visibleNamed("dockQuickObject",dock.get());
+        if(!check(dockLook&&dockLook->text()=="Demo"&&dockItem&&dockItem->text()=="Значок"&&
+            dock->findChildren<QPushButton*>("dockLook").size()==1&&dock->findChildren<QPushButton*>("dockQuickObject").size()==1&&
+            visibleButton("Аксессуары и образы",dock.get()),22,"dock shows saved looks and opt-in items only"))return;
+        const auto initialOtherOutfit=secondSource->player->outfit();
+        dockItem->click();flush();
+        if(!check(!source->player->outfit().count("piece6")&&secondSource->player->outfit()==initialOtherOutfit,95,"dock item affects only opt-in models"))return;
+        dockLook->click();flush();
+        if(!check(source->player->outfit()==initial.looks.at("Demo")&&secondSource->player->outfit()==initialOtherOutfit&&!save->text().contains('*'),96,"dock look composition preserved"))return;
+        auto *target=dock->findChild<QComboBox*>("dockTarget");
+        if(!check(target&&target->findData(QString("qa-source-legacy"))>0,97,"dock source selector"))return;
+        target->setCurrentIndex(target->findData(QString("qa-source-legacy")));flush();
+        if(!check(!visibleNamed("dockQuickObject",dock.get())&&!visibleNamed("dockLook",dock.get())&&
+            dock->findChild<QLabel*>("dockEmptyLooks"),98,"large legacy model lacks unwanted controls"))return;
+        target->setCurrentIndex(0);flush();
+        dock->resize(350,600);flush();
+        if(!check(dock->grab().save("qa-dock-ru-350x600-context.png"),99,"compact dock screenshot"))return;
         dock->hide();
         lib->click();lib->click();flush();
         auto openQuick=[&](const QString &id){
@@ -192,7 +229,8 @@ int main(int argc,char **argv){
         if(!check(openQuick("layers"),63,"expand quick layers"))return;
         flush();
         const int cleanCount=visibleCount("testLayer_piece6");
-        if(!check(cleanCount==1&&inspector->isVisible()&&!nav->isVisible(),31,"one test control per layer"))return;
+        if(!check(cleanCount==1&&inspector->isVisible()&&!nav->isVisible(),31,"one opt-in test control"))return;
+        for(int i=0;i<6;++i)if(!check(!visibleNamed("testLayer_piece"+QString::number(i),inspector),100,"construction layer leaked into preview"))return;
         for(auto *edit:inspector->findChildren<QLineEdit*>())if(!check(!edit->isVisible()||edit->isReadOnly(),42,"test page contains editable fields"))return;
         for(auto *field:inspector->findChildren<QDoubleSpinBox*>())if(!check(!field->isVisible(),43,"test page contains placement controls"))return;
         for(const auto &caption:{QString("Редактор кадров"),QString("Переместить на холсте"),QString("Групповая правка"),QString("Удалить слой")})
@@ -213,21 +251,9 @@ int main(int argc,char **argv){
         if(!check(image.width()>=1200&&image.save("editor-2.4.png"),7,"preview screenshot"))return;
         if(!check(openQuick("looks"),64,"expand quick looks"))return;
         flush();
-        auto *combinations=visibleNamed("testCombinations",inspector);
-        if(!check(combinations,49,"gallery action missing"))return;
-        const int actionsWidth=inspector->width();
-        combinations->click();flush();
-        if(!check(std::abs(inspector->width()-actionsWidth)<=40,76,"gallery changed quick-action panel width excessively"))return;
-        if(!check(gallery->isVisible()&&gallery->widget()&&gallery->widget()->findChildren<QPushButton*>("combination").size()==9,27,"combination gallery"))return;
-        if(!check(window.grab().save("combinations-2.4.png"),28,"combination screenshot"))return;
-        gallery->widget()->findChildren<QPushButton*>("combination").at(4)->click();flush();
-        if(!check(tabs->currentIndex()==0&&engine.activeLayers().count("piece1")&&source->player->outfit()==outputLook&&!save->text().contains('*'),29,"combination applied outside preview"))return;
-        // Leaving the gallery for settings must discard temporary tests and restore the normal canvas.
-        combinations=visibleNamed("testCombinations",inspector);
-        if(!check(combinations,77,"gallery action missing after selection"))return;
-        combinations->click();flush();
+        if(!check(!visibleNamed("testCombinations",inspector)&&!gallery->isVisible(),49,"unsaved combinations must stay in look editor"))return;
         tabs->setCurrentIndex(1);flush();
-        if(!check(!gallery->isVisible()&&!inspector->isVisible()&&engine.outfit()==outputLook&&nav->isVisible()&&!save->text().contains('*'),78,"settings retained gallery or preview overrides"))return;
+        if(!check(!gallery->isVisible()&&!inspector->isVisible()&&engine.outfit()==outputLook&&nav->isVisible()&&!save->text().contains('*'),78,"settings retained preview overrides"))return;
         tabs->setCurrentIndex(0);flush();
         if(!check(!gallery->isVisible()&&inspector->isVisible()&&strip->isVisible(),79,"return to normal preview failed"))return;
         // A preview-only saved look restores the initial configuration, without making it a draft change.
@@ -285,6 +311,18 @@ int main(int argc,char **argv){
             auto *nested=foldButton("/"+section+"/piece6");
             if(!check(nested&&!nested->isChecked(),73,"object sections must be independently folded initially"))return;
         }
+        auto *activationFold=foldButton("/layerActivation/piece6");activationFold->click();flush();
+        auto *access=window.findChild<QCheckBox*>("quickAccess_piece6");
+        if(!check(access&&access->isVisible()&&access->isChecked()&&!access->toolTip().isEmpty(),101,"quick actions opt-in settings"))return;
+        const auto accessOutfit=source->player->outfit();
+        const auto bindsBeforeAccess=actions.modelBinds;
+        access->click();flush();
+        if(!check(dock->findChildren<QPushButton*>("dockQuickObject").empty()&&save->text().contains('*')&&
+            source->player->outfit()==accessOutfit&&actions.modelBinds==bindsBeforeAccess,102,"disabling quick access must not change visibility"))return;
+        access->click();flush();
+        if(!check(dock->findChildren<QPushButton*>("dockQuickObject").size()==1&&!save->text().contains('*')&&
+            source->player->outfit()==accessOutfit&&actions.modelBinds==bindsBeforeAccess,103,"opt-in restores button but not draft changes"))return;
+        activationFold->click();flush();
         // Parent layer media is edited only inside its animation subtree.
         auto *animationFold=foldButton("/layerAnimation/piece6");
         if(!check(animationFold&&!animationFold->isChecked(),58,"missing collapsed layer animation subtree"))return;
@@ -320,7 +358,7 @@ int main(int argc,char **argv){
         if(!check(moved(),37,"placement lost after model reload"))return;
         auto saved=store.loadAll();auto active=store.active();
         auto found=std::find_if(saved.begin(),saved.end(),[&](auto &m){return m.id==active;});
-        if(!check(found!=saved.end()&&found->layers.back().x==1&&found->looks.size()==1&&found->submodels.size()==1,38,"saved model structure changed"))return;
+        if(!check(found!=saved.end()&&found->layers.back().x==1&&found->layers.back().quickAccess&&found->looks==initial.looks&&found->submodels.size()==1,38,"saved model structure changed"))return;
         // Existing missing-file save guard and marker ordering must survive the UI refactor.
         auto file=store.imagePath(*found,found->layers.back().image);
         if(!check(QFile::rename(file,file+".bak"),39,"fixture rename"))return;
@@ -475,22 +513,42 @@ int main(int argc,char **argv){
         if(!check(window.size()==QSize(1280,720)&&verifyTips(window),18,"Russian help/section navigation at 1280x720"))return;
         englishUi=true;
         {Engine second;Window english(second,store,nullptr);english.resize(1460,850);english.show();flush();
+            std::unique_ptr<QWidget> enDock(english.createEmotionDock());enDock->resize(350,600);enDock->show();flush();
+            if(!check(visibleButton("Accessories & looks",enDock.get())&&enDock->findChildren<QPushButton*>("dockQuickObject").size()==1&&
+                enDock->grab().save("qa-dock-en-350x600-context.png"),104,"English compact dock screenshot")){englishUi=false;return;}
+            enDock->hide();
             if(!check(english.size()==QSize(1460,850)&&verifyTips(english),83,"English help/section navigation at 1460x850")){englishUi=false;return;}
             english.resize(1280,720);flush();
             if(!check(english.size()==QSize(1280,720)&&verifyTips(english),19,"English help/section navigation at 1280x720")){englishUi=false;return;}}
         englishUi=false;
         tabs->setCurrentIndex(1);nav->setCurrentIndex(4);flush();
-        bool tried=false;
+        bool tried=false,combinationCaptured=false;
+        const auto beforeLookEdit=engine.outfit(),beforeLiveLook=source->player->outfit();
         for(auto *b:window.findChildren<QPushButton*>())if(b->isVisible()&&b->text()=="Образы"){
             QTimer::singleShot(0,&window,[&]{
                 if(auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget())){
-                    for(auto *next:dialog->findChildren<QPushButton*>())if(next->text()=="Далее"){next->click();tried=true;}
+                    auto *combinations=dialog->findChild<QPushButton*>("lookCombinations");
+                    if(combinations){
+                        QTimer::singleShot(0,dialog,[&]{
+                            if(auto *galleryDialog=qobject_cast<QDialog*>(QApplication::activeModalWidget())){
+                                auto tiles=galleryDialog->findChildren<QPushButton*>("combination");
+                                if(tiles.size()==9){
+                                    combinationCaptured=galleryDialog->grab().save("combinations-2.4.png");
+                                    tiles.at(4)->click();return;
+                                }
+                                galleryDialog->reject();
+                            }
+                        });
+                        combinations->click();
+                        tried=engine.outfit().count("piece1")&&source->player->outfit()==beforeLiveLook;
+                    }
                     dialog->reject();
                 }
             });
             b->click();break;
         }
-        if(!check(tried&&engine.preview().layers.size()==3,23,"editable looks reachable exclusively through settings"))return;
+        if(!check(tried&&combinationCaptured&&engine.outfit()==beforeLookEdit&&source->player->outfit()==beforeLiveLook&&
+            !save->text().contains('*')&&engine.preview().layers.size()==3,23,"combination editor cancel and live isolation"))return;
         auto fixture=store.loadAll().front();
         auto &arm=fixture.layers.front();arm.x=120;
         bool checked=false;

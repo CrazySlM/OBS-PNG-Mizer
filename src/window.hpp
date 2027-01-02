@@ -92,9 +92,8 @@ private:
     std::map<std::string,QPushButton*> testLayerButtons;
     QVBoxLayout *mainLayout=nullptr,*stageLayout=nullptr;
     QCache<QString,QImage> artwork{96};
-    size_t sheet=0;
     int mode=0,dragDb=-60;
-    bool localPose=false,galleryOpen=false,allLayerMarks=false;
+    bool localPose=false,allLayerMarks=false;
     QListWidget *objectList=nullptr;
     std::string revealLayer;
     std::optional<Pose> copiedPose;
@@ -107,13 +106,11 @@ private:
     void changeMode(int);
     void refreshStudio();
     void showActions(QVBoxLayout*);
-    void showGallery(QVBoxLayout*);
-    void setGallery(bool);
+    std::optional<std::set<std::string>> chooseCombination(QWidget *,const std::set<std::string>&);
     void selectSettings(int);
     void syncTestButtons();
     void anchorDialog(size_t);
     void tryLook(const std::set<std::string>&);
-    std::set<std::string> currentLook();
     QImage sprite(const std::string&);
     QPixmap portrait(const std::set<std::string>&,int);
     bool draggingPart=false;
@@ -182,7 +179,7 @@ private:
     void refreshCanvas();
     void applyCanvas();
     void canvasFromPng();
-    void markDirty();
+    void markDirty(bool refreshRuntime=true);
     bool commitDraft();
     bool resolveDirty();
     void loadDraft();

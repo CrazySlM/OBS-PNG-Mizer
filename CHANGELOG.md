@@ -1,5 +1,11 @@
 # Changelog / История изменений
 
+## 2.4.3 · Wardrobe
+
+[Готовые образы и выбранные аксессуары в быстрых действиях / Saved looks and selected accessories in quick actions](docs/RELEASE-2.4.3.md)
+
+*Название: ChatGPT. Wardrobe: готовые образы на вешалке, отдельные предметы под рукой. / Named by ChatGPT for a tidy wardrobe of ready-made looks and individual items.*
+
 ## 2.4.2 · Spectrum
 
 [Цветовая шкала громкости, улучшенные подсказки и музыкальное движение / Volume gradient, clearer help and music-driven motion](docs/RELEASE-2.4.2.md)

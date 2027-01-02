@@ -468,7 +468,7 @@ Window::Window(Engine &e,Store s,QWidget *parent):QWidget(parent),engine(e),stor
         if(mode==0&&!draft.id.empty()){
             int selected=0;
             for(int i=0;i<int(profile().levels.size());++i)if(profile().levels[size_t(i)].db<=v)selected=i;
-            if(mark!=selected){mark=selected;if(galleryOpen)refreshStudio();}
+            if(mark!=selected)mark=selected;
         }
     });
     engine.testDb=-60;
@@ -802,6 +802,7 @@ void Window::refreshMarks(){
 void Window::restoreEdit(bool redo){
     if(auto *focus=QApplication::focusWidget();focus&&isAncestorOf(focus))focus->clearFocus();
     auto &source=redo?future:past;if(source.empty())return;
+    const bool refreshRuntime=!store.equivalent(draft,source.back(),true);
     (redo?past:future).push_back(draft);
     draft=std::move(source.back());source.pop_back();checkpoint=draft;
     editSub=std::min(editSub,int(draft.submodels.size())-1);
@@ -809,8 +810,8 @@ void Window::restoreEdit(bool redo){
     QSignalBlocker a(modelMode),b(modelMs);
     modelMode->setCurrentIndex(draft.variationMode);modelMs->setValue(draft.variationMs);
     modelMs->setEnabled(draft.variationMode!=1);
-    refreshCanvas();refreshEditBox();refreshMarks();refreshEditor();refreshLayers();refreshEmotions();markDirty();
-    engine.clearEmotion();if(sub())engine.triggerEmotion(draft.id,sub()->id);refreshStudio();
+    refreshCanvas();refreshEditBox();refreshMarks();refreshEditor();refreshLayers();refreshEmotions();markDirty(refreshRuntime);
+    if(refreshRuntime){engine.clearEmotion();if(sub())engine.triggerEmotion(draft.id,sub()->id);}refreshStudio();
 }
 void Window::dragEnterEvent(QDragEnterEvent *e){
     if(mode!=1||(section!=2&&section!=3))return;
@@ -877,6 +878,13 @@ void Window::looks(){
     for(auto &p:groups)connect(p.second,&QComboBox::currentIndexChanged,&dialog,apply);
     for(auto &p:checks)connect(p.second,&QCheckBox::toggled,&dialog,apply);
     connect(saved,&QComboBox::activated,&dialog,[&]{restore(presets.at(saved->currentText().toStdString()));apply();});
+    if(!groups.empty()){
+        auto *combinations=button(T("Сочетания…","Combinations…"),controls,[&]{
+            if(auto ids=chooseCombination(&dialog,selected())){restore(*ids);apply();}
+        });
+        combinations->setObjectName("lookCombinations");
+        combinations->setToolTip(T("Выбрать сочетание вариантов в редакторе образов.","Choose a combination of variants in the look editor."));
+    }
     auto *step=new QHBoxLayout;controls->addLayout(step);
     auto advance=[&](int delta){
         for(auto &p:groups){
@@ -940,20 +948,23 @@ void Window::batchLayers(){
     }
     refreshLayers();markDirty();
 }
-void Window::markDirty(){
+void Window::markDirty(bool refreshRuntime){
     if(draft.id.empty())return;
     if(editSub<0)for(auto &s:model().submodels)syncMarkers(model(),s);
     if(!draggingPart&&!store.equivalent(checkpoint,draft)){
-        if(dragLayer<0)preview->previous=preview->data;
+        if(refreshRuntime&&dragLayer<0)preview->previous=preview->data;
         if(past.size()>=20)past.erase(past.begin());
         past.push_back(std::move(checkpoint));checkpoint=draft;future.clear();
     }
     undoButton->setEnabled(!past.empty());redoButton->setEnabled(!future.empty());
-    const auto dir=store.directory(draft)+"/Images";
-    auto test=draft;test.audioUuid.clear();
-    engine.setModel(std::move(test),dir);
-    for(auto &t:outputs.snapshot())if(t.model==draft.id){
-        auto live=draft;live.audioUuid=t.audio;t.player->setModel(std::move(live),dir);
+    // Quick access is editor metadata only; do not rebind players or reset active events.
+    if(refreshRuntime){
+        const auto dir=store.directory(draft)+"/Images";
+        auto test=draft;test.audioUuid.clear();
+        engine.setModel(std::move(test),dir);
+        for(auto &t:outputs.snapshot())if(t.model==draft.id){
+            auto live=draft;live.audioUuid=t.audio;t.player->setModel(std::move(live),dir);
+        }
     }
     dirty=!store.equivalent(draft,savedModel());
     if(quickDock&&dockModel().id==draft.id&&!draggingPart)refreshEmotionDock();
@@ -996,13 +1007,14 @@ bool Window::commitDraft(){
         dialog.exec();if(dialog.clickedButton()!=proceed)return false;
         rewriteAssets(candidate,[&](std::string &s){return !missing.contains(qs(s));});
     }
+    const bool refreshRuntime=!store.equivalent(candidate,savedModel(),true);
     if(!store.save(candidate)){
         QMessageBox::warning(this,T("Ошибка","Error"),T("Не удалось сохранить модель. Черновик оставлен без изменений.","Could not save model. Draft retained."));return false;
     }
     if(!missing.isEmpty()){
         draft=std::move(candidate);refreshEditor();refreshLayers();refreshMarks();
     }
-    models[size_t(index)]=draft;dirty=false;markDirty();refreshModels();refreshStudio();
+    models[size_t(index)]=draft;dirty=false;markDirty(refreshRuntime);refreshModels();refreshStudio();
 
     hotkeys.sync(models);refreshEmotionDock();refreshEmotions();
     return true;
@@ -1017,7 +1029,7 @@ bool Window::resolveDirty(){
     return false;
 }
 void Window::loadDraft(){
-    artwork.clear();sheet=0;galleryOpen=false;localPose=false;allLayerMarks=false;revealLayer.clear();preview->solo.clear();preview->previous={};draggingPart=false;past.clear();future.clear();dragLayer=-1;draft=savedModel();checkpoint=draft;editSub=-1;mark=0;dirty=false;
+    artwork.clear();localPose=false;allLayerMarks=false;revealLayer.clear();preview->solo.clear();preview->previous={};draggingPart=false;past.clear();future.clear();dragLayer=-1;draft=savedModel();checkpoint=draft;editSub=-1;mark=0;dirty=false;
     {QSignalBlocker a(modelMode),b(modelMs);
         modelMode->setCurrentIndex(draft.variationMode);
         modelMs->setEnabled(draft.variationMode!=1);modelMs->setValue(draft.variationMs);}
@@ -1028,7 +1040,7 @@ void Window::activate(int i){
     if(i<0||i>=int(models.size()))return;
     if(!draft.id.empty()&&!resolveDirty()){refreshModels();return;}
     index=i;loadDraft();
-    engine.clearEmotion();if(mode==0)setGallery(false);refreshStudio();
+    engine.clearEmotion();refreshStudio();
     if(!store.saveActive(savedModel().id))blog(LOG_WARNING,"[OBS-PNG-Mizer] Active model save failed");
     hotkeys.sync(models);refreshEmotionDock();
 }
@@ -1770,9 +1782,15 @@ void Window::refreshLayers(bool rebuildList){
         })->setEnabled(!l.locked&&draft.layers.size()>1);
         auto *activationBody=cardBody(box,"layerActivation/"+qs(l.id),T("Условия активации","Activation conditions"),{});
         auto *activationForm=new QFormLayout(activationBody);activationForm->setContentsMargins(4,4,4,4);
+        auto *quickAccess=new QCheckBox(T("Показывать в быстрых действиях","Show in quick actions"));
+        quickAccess->setObjectName("quickAccess_"+qs(l.id));quickAccess->setChecked(l.quickAccess);
+        quickAccess->setToolTip(T("Отдельная кнопка в док-панели и предпросмотре. Не изменяет начальную видимость, состав образов или условия активации.",
+            "Add a separate button in the dock and preview. Does not change initial visibility, look composition or activation conditions."));
+        activationForm->addRow(quickAccess);
+        connect(quickAccess,&QCheckBox::toggled,this,[this,n](bool on){model().layers[n].quickAccess=on;markDirty(false);});
         auto *trigger=new ScrollSafe<QComboBox>;
         trigger->addItems({T("Вручную","Manual"),T("По эмоции","By emotion"),T("По громкости","By volume"),T("Эмоция и громкость","Emotion and volume")});
-        trigger->setCurrentIndex(int(l.trigger));activationForm->addRow(helpLabel(T("Активация","Activation"),T("Автоматический слой включается по условию. Переключение в доке или биндами переопределяет условие до его следующего изменения; удержание временно показывает слой.","Automatic layers follow their condition. Toggle in dock or via hotkeys overrides it until the condition next changes; hold temporarily shows the layer.")),trigger);
+        trigger->setCurrentIndex(int(l.trigger));activationForm->addRow(helpLabel(T("Активация","Activation"),T("Автоматический слой включается по условию. Ручное переключение в быстрых действиях или горячими клавишами переопределяет условие до его следующего изменения; удержание временно показывает слой.","Automatic layers follow their condition. Manual toggle in quick actions or via hotkeys overrides it until the condition next changes; hold temporarily shows the layer.")),trigger);
         auto *emotion=new ScrollSafe<QComboBox>;emotion->addItem(T("Основная модель","Base model"),QString());
         for(const auto &e:model().submodels)emotion->addItem(qs(e.name),qs(e.id));
         int emotionIndex=emotion->findData(qs(l.emotionId));
@@ -1820,7 +1838,7 @@ void Window::refreshLayers(bool rebuildList){
 QWidget *Window::createEmotionDock(){
     auto *dock=new EmotionDock;quickDock=dock;
     auto *root=new QVBoxLayout(dock);root->setContentsMargins(4,4,4,4);root->setSpacing(4);
-    target=new ScrollSafe<QComboBox>;target->addItem(T("Все источники","All sources"),QString());target->setToolTip(T("Выберите, каким источником управлять в эфире. Все источники — команды для всех PNG-Mizer источников.","Choose the live source to control. All sources sends commands to all PNG-Mizer sources."));root->addWidget(target);
+    target=new ScrollSafe<QComboBox>;target->setObjectName("dockTarget");target->addItem(T("Все источники","All sources"),QString());target->setToolTip(T("Выберите, каким источником управлять в эфире. Все источники — команды для всех PNG-Mizer источников.","Choose the live source to control. All sources sends commands to all PNG-Mizer sources."));root->addWidget(target);
     connect(target,&QComboBox::currentIndexChanged,this,[this]{updateTarget();});
     button(T("Сброс эмоции","Reset emotion"),root,[this]{engine.clearEmotion();for(auto &t:outputs.snapshot(true))t.player->clearEmotion();})->setToolTip(T("Вернуть выбранные источники к основной модели в эфире.","Return the selected live sources to their base model."));
     auto *signal=new QLabel;root->addWidget(signal);
@@ -1838,7 +1856,7 @@ QWidget *Window::createEmotionDock(){
         connect(toggle,&QPushButton::toggled,group,[this,group,key](bool on){group->setVisible(on);store.saveDockBlock(key,on);});
     };
     block(T("Эмоции","Emotions"),"dockEmotions",quickLayout);
-    block(T("Анимации","Animations"),"dockIdle",quickIdleLayout);block(T("Аксессуары и части","Accessories and parts"),"dockLayers",quickLayerLayout);contents->addStretch();
+    block(T("Анимации","Animations"),"dockIdle",quickIdleLayout);block(T("Аксессуары и образы","Accessories & looks"),"dockLayers",quickLayerLayout);contents->addStretch();
     refreshEmotionDock();
     // Только ID активной эмоции 5 раз/с; список IDLE обновляем при изменении, без предпросмотра.
     connect(&dock->timer,&QTimer::timeout,this,[this]{
@@ -1873,23 +1891,39 @@ void Window::refreshEmotionDock(){
     }
     quickLayerButtons.clear();
     while(auto *item=quickLayerLayout->takeAt(0)){delete item->widget();delete item;}
-    for(auto &[name,ids]:dockModel().looks){
-        button(T("Образ · ","Look · ")+qs(name),quickLayerLayout,[this,modelId=dockModel().id,ids=ids]{
+    const auto &m=dockModel();
+    auto heading=[&](QString text){
+        auto *label=new QLabel(text);label->setTextFormat(Qt::PlainText);label->setWordWrap(true);
+        QFont font=label->font();font.setBold(true);label->setFont(font);quickLayerLayout->addWidget(label);
+    };
+    if(!m.looks.empty())heading(T("Образы","Looks"));
+    for(auto &[name,ids]:m.looks){
+        auto *b=button(qs(name),quickLayerLayout,[this,modelId=dockModel().id,ids=ids]{
             preview->previous=preview->data;
             engine.wear(modelId,ids);
             for(auto &t:outputs.snapshot(true))if(t.model==modelId)t.player->wear(modelId,ids);
         });
+        b->setObjectName("dockLook");b->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        b->setToolTip(qs(name)+"\n"+T("Применить сохранённый образ в выбранных источниках OBS.","Apply the saved look in the selected OBS sources."));
     }
     const auto layers=dockPlayer().activeLayers();
-    if(dockModel().layers.empty())quickLayerLayout->addWidget(new QLabel(T("Нет слоёв","No layers")));
-    for(const auto &l:dockModel().layers){
-        auto *b=new QPushButton(qs(l.name));b->setCheckable(true);b->setChecked(layers.count(l.id)!=0);b->setToolTip(T("Переключить слой в выбранных источниках OBS.","Toggle the layer in the selected OBS sources."));quickLayerLayout->addWidget(b);quickLayerButtons.emplace(l.id,b);
+    const bool hasItems=std::any_of(m.layers.begin(),m.layers.end(),[](const Layer &l){return l.quickAccess;});
+    if(hasItems)heading(T("Аксессуары","Accessories"));
+    if(m.looks.empty()&&!hasItems){
+        auto *empty=new QLabel(T("Нет образов или аксессуаров для быстрого переключения.","No looks or accessories for quick switching."));
+        empty->setWordWrap(true);empty->setObjectName("dockEmptyLooks");quickLayerLayout->addWidget(empty);
+    }
+    for(const auto &l:m.layers){
+        if(!l.quickAccess)continue;
+        auto *b=new QPushButton(qs(l.name));b->setObjectName("dockQuickObject");b->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        b->setCheckable(true);b->setChecked(layers.count(l.id)!=0);
+        b->setToolTip(qs(l.name)+"\n"+T("Переключить видимость предмета в выбранных источниках OBS.","Toggle the item's visibility in the selected OBS sources."));quickLayerLayout->addWidget(b);quickLayerButtons.emplace(l.id,b);
         connect(b,&QPushButton::clicked,this,[this,modelId=dockModel().id,id=l.id,name=l.name]{
             preview->previous=preview->data;engine.toggleLayer(modelId,id);
             for(auto &t:outputs.snapshot(true)){
                 if(t.model==modelId)t.player->toggleLayer(modelId,id);
                 else for(const auto &m:models)if(m.id==t.model)
-                    for(const auto &layer:m.layers)if(layer.name==name){t.player->toggleLayer(m.id,layer.id);break;}
+                    for(const auto &layer:(m.id==draft.id?draft:m).layers)if(layer.quickAccess&&layer.name==name){t.player->toggleLayer(m.id,layer.id);break;}
             }
         });
     }
